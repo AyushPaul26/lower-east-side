@@ -1,0 +1,46 @@
+extends Interactable
+## Street card game: a timing check. Hit the green zone to win the mark's money.
+
+const COOLDOWN := 3.0
+const HEAT_WIN := 6.0
+const HEAT_LOSE := 12.0
+
+var _cooldown := 0.0
+
+func _ready() -> void:
+	setup("FIND THE QUEEN\n(card game)", Color(0.15, 0.5, 0.25), Vector3(1.4, 0.9, 0.9))
+	marker.visible = false
+	add_child(Art.card_table())
+	var dealer := Art.person({"Azul": Color(0.4, 0.08, 0.08), "Blanco": Color(0.75, 0.72, 0.65), "Negro": Color(0.1, 0.1, 0.1)})
+	if dealer:
+		dealer.position = Vector3(0, 0, -0.5)
+		add_child(dealer)
+		Art.animate(dealer, false)
+
+func prompt(_player) -> String:
+	if _cooldown > 0.0:
+		return "Waiting for a new mark..."
+	if GameState.heat_level() >= 2:
+		return "Too hot to run a game with cops around"
+	return "E: Run the card game"
+
+func use(player) -> void:
+	if _cooldown > 0.0 or GameState.heat_level() >= 2:
+		return
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud == null:
+		return
+	player.frozen = true
+	hud.start_timing(func(hit: bool, perfect: bool):
+		player.frozen = false
+		_cooldown = COOLDOWN
+		if hit:
+			var win := 90 if perfect else 55
+			GameState.add_heat(HEAT_WIN)
+			GameState.add_cash(win, "perfect hustle" if perfect else "mark paid up")
+		else:
+			GameState.add_heat(HEAT_LOSE)
+			GameState.toast.emit("The mark caught on and started yelling."))
+
+func _process(delta: float) -> void:
+	_cooldown = max(_cooldown - delta, 0.0)

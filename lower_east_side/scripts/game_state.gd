@@ -1,0 +1,60 @@
+extends Node
+## Global run state: cash, heat, owned businesses. Autoloaded as GameState.
+
+signal cash_changed(amount: int)
+signal heat_changed(heat: float)
+signal toast(text: String)
+signal busted(lost: int)
+signal goal_reached
+
+const GOAL_CASH := 2000
+const HEAT_DECAY_PER_SEC := 1.2
+const HEAT_DECAY_DELAY := 6.0  # seconds after a crime before heat starts dropping
+
+var cash := 0
+var heat := 0.0
+var owned := {}  # business id -> true
+var goal_done := false
+var _since_crime := 999.0
+
+func add_cash(amount: int, reason := "") -> void:
+	cash = max(cash + amount, 0)
+	cash_changed.emit(cash)
+	if reason != "":
+		toast.emit(("+$%d  %s" if amount >= 0 else "-$%d  %s") % [abs(amount), reason])
+	if not goal_done and cash >= GOAL_CASH and owned.size() > 0:
+		goal_done = true
+		goal_reached.emit()
+
+func spend(amount: int) -> bool:
+	if cash < amount:
+		return false
+	cash -= amount
+	cash_changed.emit(cash)
+	return true
+
+func add_heat(amount: float) -> void:
+	heat = clamp(heat + amount, 0.0, 100.0)
+	_since_crime = 0.0
+	heat_changed.emit(heat)
+
+func bust() -> void:
+	var lost := int(cash * 0.5)
+	cash -= lost
+	heat = 0.0
+	cash_changed.emit(cash)
+	heat_changed.emit(heat)
+	busted.emit(lost)
+
+func heat_level() -> int:
+	# 0 calm, 1 noticed, 2 wanted, 3 hunted
+	if heat >= 75: return 3
+	if heat >= 50: return 2
+	if heat >= 25: return 1
+	return 0
+
+func _process(delta: float) -> void:
+	_since_crime += delta
+	if heat > 0.0 and _since_crime > HEAT_DECAY_DELAY:
+		heat = max(heat - HEAT_DECAY_PER_SEC * delta, 0.0)
+		heat_changed.emit(heat)

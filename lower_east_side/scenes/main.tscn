@@ -1,0 +1,56 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/player.gd" id="2"]
+
+[sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
+sky_top_color = Color(0.3, 0.48, 0.75, 1)
+sky_horizon_color = Color(0.68, 0.74, 0.82, 1)
+ground_horizon_color = Color(0.6, 0.6, 0.6, 1)
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_mat")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.72, 0.7, 0.68, 1)
+ambient_light_energy = 0.45
+tonemap_mode = 2
+tonemap_exposure = 1.05
+ssao_enabled = true
+fog_enabled = true
+fog_light_color = Color(0.7, 0.74, 0.8, 1)
+fog_density = 0.00025
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.8192, -0.2333, 0.5240, 0.0000, 0.9135, 0.4067, -0.5736, -0.3332, 0.7483, 0, 50, 0)
+light_color = Color(1, 0.9, 0.76, 1)
+light_energy = 1.8
+shadow_enabled = true
+directional_shadow_max_distance = 110.0
+shadow_bias = 0.05
+shadow_normal_bias = 0.9
+directional_shadow_blend_splits = true
+
+[node name="City" type="Node3D" parent="."]
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+script = ExtResource("2")
+
+[node name="UI" type="CanvasLayer" parent="."]
+
+[node name="HUD" type="Label" parent="UI"]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 900.0
+offset_bottom = 80.0
+text = "Loading Lower East Side..."

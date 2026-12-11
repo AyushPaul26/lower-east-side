@@ -1,0 +1,56 @@
+extends Interactable
+## A front business. Buy it once, then it fills its register while you're out.
+
+@export var business_name := "BODEGA"
+@export var price := 600
+@export var income := 25        # per tick
+@export var tick := 5.0         # seconds
+@export var register_cap := 400
+
+var owned := false
+var register := 0
+var _t := 0.0
+
+func _ready() -> void:
+	setup("%s\nFOR SALE $%d" % [business_name, price], Color(0.3, 0.55, 0.8), Vector3(2.0, 2.6, 0.6))
+	marker.visible = false
+	label.position.y = 5.4
+	var front := Art.bodega_front("DELI  GROCERY")
+	front.position.z = -0.4
+	add_child(front)
+
+func prompt(_player) -> String:
+	if not owned:
+		if GameState.cash < price:
+			return "%s for sale: $%d (you have $%d)" % [business_name, price, GameState.cash]
+		return "E: Buy the %s for $%d" % [business_name.to_lower(), price]
+	if register <= 0:
+		return "Register is empty. Come back later."
+	return "E: Collect $%d from the register" % register
+
+func use(_player) -> void:
+	if not owned:
+		if GameState.spend(price):
+			owned = true
+			GameState.owned[business_name] = true
+			GameState.toast.emit("You own the %s. It earns while you're out." % business_name.to_lower())
+			marker.mesh.material.albedo_color = Color(0.25, 0.75, 0.4)
+			_refresh()
+		return
+	if register > 0:
+		var amt := register
+		register = 0
+		GameState.add_cash(amt, business_name.to_lower() + " takings")
+		_refresh()
+
+func _process(delta: float) -> void:
+	if not owned:
+		return
+	_t += delta
+	if _t >= tick:
+		_t = 0.0
+		register = min(register + income, register_cap)
+		_refresh()
+
+func _refresh() -> void:
+	label.text = "%s (yours)\nregister: $%d" % [business_name, register] if owned else "%s\nFOR SALE $%d" % [business_name, price]

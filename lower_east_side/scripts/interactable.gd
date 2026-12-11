@@ -1,0 +1,55 @@
+class_name Interactable
+extends Area3D
+## Something the player can use with E. Subclasses override prompt() and use().
+
+var label: Label3D
+var marker: MeshInstance3D
+
+func setup(title: String, color: Color, size := Vector3(1, 1, 1)) -> void:
+	collision_layer = 0
+	collision_mask = 1
+	monitoring = true
+	var cs := CollisionShape3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = 2.2
+	cs.shape = sph
+	cs.position.y = 1.0
+	add_child(cs)
+
+	marker = MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	box.material = mat
+	marker.mesh = box
+	marker.position.y = size.y * 0.5
+	add_child(marker)
+
+	label = Label3D.new()
+	label.text = title
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 40
+	label.pixel_size = 0.007
+	# Hide the floating title when you're right next to it; the prompt says what it is.
+	label.visibility_range_begin = 3.0
+	label.visibility_range_end = 45.0
+	label.visibility_range_end_margin = 5.0
+	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	label.outline_size = 10
+	var f := Art.font(true)
+	if f:
+		label.font = f
+	label.position.y = size.y + 1.4
+	label.no_depth_test = true
+	label.render_priority = 2
+	add_child(label)
+
+	body_entered.connect(func(b): if b.has_method("set_nearby"): b.set_nearby(self, true))
+	body_exited.connect(func(b): if b.has_method("set_nearby"): b.set_nearby(self, false))
+
+func prompt(_player) -> String:
+	return ""
+
+func use(_player) -> void:
+	pass

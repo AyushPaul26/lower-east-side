@@ -1,0 +1,254 @@
+class_name Art
+extends RefCounted
+## Loads the optional art, sound and font files under res://assets.
+## Every lookup falls back to plain colours or silence, so the game runs without them.
+
+const TEX := "res://assets/tex/"
+const SFX := "res://assets/sfx/"
+
+static func res(path: String) -> Resource:
+	if ResourceLoader.exists(path):
+		return load(path)
+	return null
+
+static func first(paths: Array) -> Resource:
+	for p in paths:
+		var r := res(p)
+		if r:
+			return r
+	return null
+
+static func facade_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/facade.gdshader")
+	var b := first([TEX + "brick_color.jpg", TEX + "brick_color.png"])
+	if b:
+		m.set_shader_parameter("brick_tex", b)
+		m.set_shader_parameter("has_brick", true)
+	var n := first([TEX + "brick_normal.jpg", TEX + "brick_normal.png"])
+	if n:
+		m.set_shader_parameter("brick_nrm", n)
+		m.set_shader_parameter("has_brick_nrm", true)
+	return m
+
+static func street_material(vertex_color: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/street.gdshader")
+	m.set_shader_parameter("use_vertex_color", vertex_color)
+	var a := first([TEX + "asphalt_color.jpg", TEX + "asphalt_color.png"])
+	if a:
+		m.set_shader_parameter("asphalt_tex", a)
+		m.set_shader_parameter("has_asphalt", true)
+	var c := first([TEX + "concrete_color.jpg", TEX + "concrete_color.png"])
+	if c:
+		m.set_shader_parameter("concrete_tex", c)
+		m.set_shader_parameter("has_concrete", true)
+	return m
+
+static func apply_sky(env: Environment) -> bool:
+	var t := first(["res://assets/sky/sky.hdr", "res://assets/sky/sky.exr", "res://assets/sky/sky.jpg"])
+	if t == null:
+		return false
+	var pm := PanoramaSkyMaterial.new()
+	pm.panorama = t
+	pm.energy_multiplier = 0.85
+	# Keep the clouds: fog should haze buildings, not wash out the sky.
+	env.fog_sky_affect = 0.25
+	env.sky.sky_material = pm
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.6
+	env.ambient_light_energy = 0.45
+	return true
+
+static func car_model() -> Node3D:
+	# Any .glb dropped in assets/cars is used, picked at random.
+	var dir := DirAccess.open("res://assets/cars")
+	if dir == null:
+		return null
+	var files: Array = []
+	for f in dir.get_files():
+		var f2 := f.trim_suffix(".import").trim_suffix(".remap")
+		if f2.ends_with(".glb") or f2.ends_with(".gltf"):
+			if not files.has(f2):
+				files.append(f2)
+	if files.is_empty():
+		return null
+	var scene: PackedScene = res("res://assets/cars/" + files[randi() % files.size()])
+	return scene.instantiate() if scene else null
+
+static func fit(node: Node3D, length: float) -> void:
+	# Scale a model so its longest horizontal side is `length` metres and it sits on y 0.
+	var box := _aabb(node, Transform3D.IDENTITY)
+	if box.size == Vector3.ZERO:
+		return
+	var long: float = max(box.size.x, box.size.z)
+	var s: float = length / long
+	node.scale = Vector3.ONE * s
+	if box.size.x > box.size.z:
+		node.rotation.y = PI / 2  # put the long side on local Z
+	node.position.y = -box.position.y * s
+
+static func _aabb(n: Node, xf: Transform3D) -> AABB:
+	var out := AABB()
+	var first_box := true
+	var here := xf
+	if n is Node3D:
+		here = xf * (n as Node3D).transform
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		var b: AABB = here * (n as MeshInstance3D).mesh.get_aabb()
+		out = b
+		first_box = false
+	for c in n.get_children():
+		var cb := _aabb(c, here)
+		if cb.size != Vector3.ZERO:
+			out = cb if first_box else out.merge(cb)
+			first_box = false
+	return out
+
+static func play(tree: SceneTree, name: String, volume_db := 0.0) -> void:
+	var stream: AudioStream = first([SFX + name + ".ogg", SFX + name + ".wav"])
+	if stream == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.volume_db = volume_db
+	tree.root.add_child(p)
+	p.play()
+	p.finished.connect(p.queue_free)
+
+static func font(bold := false) -> Font:
+	return res("res://assets/fonts/AtkinsonHyperlegible-Bold.ttf" if bold else "res://assets/fonts/AtkinsonHyperlegible-Regular.ttf")
+
+static func display_font() -> Font:
+	return res("res://assets/fonts/LeagueGothic.ttf")
+
+# ---------------------------------------------------------------- characters
+
+static func person(tints: Dictionary, height := 1.8) -> Node3D:
+	## Rigged humanoid from assets/chars/mannequiny.glb (GDQuest Open 3D Mannequin, CC-BY 4.0),
+	## recoloured per role. tints maps the model's material names (Blanco, Azul, Negro) to colours.
+	var scene: PackedScene = res("res://assets/chars/mannequiny.glb")
+	if scene == null:
+		return null
+	var model := scene.instantiate() as Node3D
+	var holder := Node3D.new()
+	holder.add_child(model)
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		for i in m.mesh.get_surface_count():
+			var src := m.mesh.surface_get_material(i)
+			var key := src.resource_name if src else ""
+			if tints.has(key):
+				var mat := StandardMaterial3D.new()
+				mat.albedo_color = tints[key]
+				mat.roughness = 0.8
+				m.set_surface_override_material(i, mat)
+	var box := _aabb(holder, Transform3D.IDENTITY)
+	if box.size.y > 0.01:
+		var s := height / box.size.y
+		model.scale = Vector3.ONE * s
+		model.position.y = -box.position.y * s
+	# Soft contact shadow under the feet, so characters stay grounded even where the
+	# directional shadow map is too coarse to show a thin figure.
+	var blob := Decal.new()
+	blob.size = Vector3(1.1, 0.5, 1.1)
+	blob.position.y = 0.05
+	blob.normal_fade = 0.5
+	var g := Gradient.new()
+	g.set_color(0, Color(0, 0, 0, 0.6))
+	g.set_color(1, Color(0, 0, 0, 0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 64
+	gt.height = 64
+	blob.texture_albedo = gt
+	blob.cull_mask = 1
+	holder.add_child(blob)
+	var ap := anim_player(holder)
+	if ap:
+		for n in ap.get_animation_list():
+			if n.ends_with("idle") or n.ends_with("run"):
+				ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+	return holder
+
+static func anim_player(n: Node) -> AnimationPlayer:
+	var found := n.find_children("*", "AnimationPlayer", true, false)
+	return found[0] if not found.is_empty() else null
+
+static func animate(holder: Node, moving: bool, speed_scale := 1.0) -> void:
+	var ap := anim_player(holder)
+	if ap == null:
+		return
+	var want := ""
+	for n in ap.get_animation_list():
+		if n.ends_with("run" if moving else "idle"):
+			want = n
+	if want != "" and ap.current_animation != want:
+		ap.play(want, 0.2)
+	ap.speed_scale = speed_scale
+
+# ---------------------------------------------------------------- simple props
+# Built from primitives so they need no downloads. Local +Z faces the street.
+
+static func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, rough := 0.8, metal := 0.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = size
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = metal
+	b.material = m
+	mi.mesh = b
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+static func card_table() -> Node3D:
+	var n := Node3D.new()
+	# Folding table on a milk crate, three cards face down, a cardboard box for a seat.
+	_box(n, Vector3(0.9, 0.035, 0.55), Vector3(0, 0.72, 0), Color(0.12, 0.3, 0.16))
+	for x in [-0.4, 0.4]:
+		for z in [-0.23, 0.23]:
+			_box(n, Vector3(0.03, 0.72, 0.03), Vector3(x, 0.36, z), Color(0.2, 0.2, 0.2), 0.4, 0.6)
+	for i in 3:
+		var c := _box(n, Vector3(0.09, 0.005, 0.13), Vector3(-0.15 + i * 0.15, 0.742, 0.05), Color(0.85, 0.15, 0.15) if i == 1 else Color(0.9, 0.9, 0.88))
+		c.rotation.y = (i - 1) * 0.15
+	_box(n, Vector3(0.42, 0.32, 0.42), Vector3(-0.8, 0.16, -0.4), Color(0.15, 0.3, 0.6), 0.6)
+	_box(n, Vector3(0.5, 0.45, 0.4), Vector3(0.75, 0.225, -0.3), Color(0.55, 0.42, 0.26), 0.95)
+	return n
+
+static func bodega_front(title: String, awning := Color(0.85, 0.65, 0.1), board := Color(0.45, 0.06, 0.06), stand := true) -> Node3D:
+	var n := Node3D.new()
+	# Awning, a lit sign board, a glass door, and a fruit stand on the sidewalk.
+	# One sloped canopy from the wall out over the sidewalk, with a valance hanging
+	# from its front edge so the two pieces meet.
+	var slope := 0.32
+	var depth := 1.3
+	var back := Vector3(0, 2.95, 0.0)
+	var front := back + Vector3(0, -sin(slope), cos(slope)) * depth
+	var aw := _box(n, Vector3(3.2, 0.05, depth), (back + front) * 0.5, awning, 0.9)
+	aw.rotation.x = slope
+	_box(n, Vector3(3.2, 0.26, 0.03), front + Vector3(0, -0.13, 0), awning, 0.9)
+	_box(n, Vector3(3.0, 0.6, 0.08), Vector3(0, 3.3, 0.02), board, 0.5)
+	var l := Label3D.new()
+	l.text = title
+	l.font = display_font()
+	l.font_size = 96
+	l.pixel_size = 0.0045
+	l.modulate = Color(1, 0.95, 0.8)
+	l.outline_size = 0
+	l.position = Vector3(0, 3.3, 0.07)
+	n.add_child(l)
+	_box(n, Vector3(1.0, 2.1, 0.05), Vector3(-0.8, 1.05, 0.02), Color(0.03, 0.04, 0.05), 0.05, 0.6)
+	if not stand:
+		return n
+	_box(n, Vector3(1.4, 0.7, 0.6), Vector3(0.8, 0.35, 0.45), Color(0.4, 0.3, 0.2), 0.9)
+	var fruit := [Color(0.9, 0.5, 0.1), Color(0.75, 0.1, 0.1), Color(0.9, 0.8, 0.2), Color(0.35, 0.6, 0.15)]
+	for i in 4:
+		_box(n, Vector3(0.3, 0.1, 0.5), Vector3(0.35 + i * 0.31, 0.75, 0.45), fruit[i], 0.7)
+	return n

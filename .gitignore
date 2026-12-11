@@ -1,0 +1,27 @@
+# Godot cache (regenerated on import)
+.godot/
+lower_east_side/.godot/
+
+# Local work folders, not part of the game
+shots/
+tools/
+backup_*/
+hood-mods/
+
+# Transfer artifacts
+*.zip
+*.patch
+*.patch.gz
+*.b64
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+
+# OS clutter
+Thumbs.db
+desktop.ini
+.DS_Store
