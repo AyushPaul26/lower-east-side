@@ -17,6 +17,8 @@ Open `lower_east_side/project.godot` in Godot 4.5 or later (Forward+ renderer) a
 
 Controls: WASD to move, Shift to sprint, Space to jump, E to use, mouse to look, Esc to free the mouse.
 
+Controller: left stick to move, right stick to look, A to jump, X to use, click the left stick to sprint.
+
 ## Tests
 
 Both commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request.

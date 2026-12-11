@@ -6,7 +6,7 @@ extends SceneTree
 const GameStateScript := preload("res://scripts/game_state.gd")
 const MapData := preload("res://scripts/map_data.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad"]
 
 var _failed := 0
 var _passed := 0
@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_test_card_timing()
 	_test_road_grid()
 	await _test_glitches()
+	_test_gamepad()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -206,3 +207,22 @@ func _test_glitches() -> void:
 	player.free()
 	root.get_node("GameState").heat = 0.0
 	_finished.append("glitches")
+
+func _test_gamepad() -> void:
+	# #13: every action gets a controller binding, once.
+	var player_script = load("res://scripts/player.gd")
+	player_script.add_gamepad_bindings()
+	player_script.add_gamepad_bindings()
+	for action in ["move_left", "move_right", "move_forward", "move_back", "jump", "interact", "sprint"]:
+		var pads := InputMap.action_get_events(action).filter(
+			func(e): return e is InputEventJoypadButton or e is InputEventJoypadMotion)
+		_check(pads.size() == 1, "%s has exactly one controller binding (got %d)" % [action, pads.size()])
+	var jump_pad := InputEventJoypadButton.new()
+	jump_pad.button_index = JOY_BUTTON_A
+	jump_pad.pressed = true
+	_check(InputMap.event_is_action(jump_pad, "jump"), "A jumps")
+	var stick := InputEventJoypadMotion.new()
+	stick.axis = JOY_AXIS_LEFT_Y
+	stick.axis_value = -1.0
+	_check(InputMap.event_is_action(stick, "move_forward"), "left stick up moves forward")
+	_finished.append("gamepad")

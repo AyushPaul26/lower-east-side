@@ -6,6 +6,35 @@ extends CharacterBody3D
 @export var sprint_speed := 8.0
 @export var jump_velocity := 5.0
 @export var mouse_sensitivity := 0.003
+@export var stick_sensitivity := 2.6  # radians per second at full right-stick deflection
+
+const STICK_DEADZONE := 0.15
+
+## Adds controller bindings to the keyboard actions in the input map: left stick to move,
+## A to jump, X to use, left stick click to sprint. Safe to call more than once.
+static func add_gamepad_bindings() -> void:
+	var axes := {
+		"move_left": [JOY_AXIS_LEFT_X, -1.0], "move_right": [JOY_AXIS_LEFT_X, 1.0],
+		"move_forward": [JOY_AXIS_LEFT_Y, -1.0], "move_back": [JOY_AXIS_LEFT_Y, 1.0],
+	}
+	var buttons := {"jump": JOY_BUTTON_A, "interact": JOY_BUTTON_X, "sprint": JOY_BUTTON_LEFT_STICK}
+	for action in axes:
+		var ev := InputEventJoypadMotion.new()
+		ev.axis = axes[action][0]
+		ev.axis_value = axes[action][1]
+		_add_event(action, ev)
+	for action in buttons:
+		var ev := InputEventJoypadButton.new()
+		ev.button_index = buttons[action]
+		_add_event(action, ev)
+
+static func _add_event(action: String, ev: InputEvent) -> void:
+	if not InputMap.has_action(action):
+		return
+	for existing in InputMap.action_get_events(action):
+		if existing.is_match(ev):
+			return
+	InputMap.action_add_event(action, ev)
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _pivot: Node3D
@@ -20,6 +49,7 @@ var _steps: AudioStreamPlayer
 var frozen := false
 
 func _ready() -> void:
+	add_gamepad_bindings()
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.35
@@ -139,6 +169,12 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= _gravity * delta
 	elif Input.is_action_just_pressed("jump") and not frozen:
 		velocity.y = jump_velocity
+
+	# Right stick looks around, like the mouse.
+	var look := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if look.length() > STICK_DEADZONE:
+		_pivot.rotation.y -= look.x * stick_sensitivity * delta
+		_arm.rotation.x = clamp(_arm.rotation.x - look.y * stick_sensitivity * delta, -1.2, 0.4)
 
 	if frozen:
 		velocity.x = 0
