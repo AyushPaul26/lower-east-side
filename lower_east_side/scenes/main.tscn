@@ -22,7 +22,7 @@ tonemap_exposure = 1.05
 ssao_enabled = true
 fog_enabled = true
 fog_light_color = Color(0.7, 0.74, 0.8, 1)
-fog_density = 0.00025
+fog_density = 0.0007
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1")

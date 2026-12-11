@@ -103,13 +103,19 @@ void fragment() {
 						float lamp = smoothstep(0.6, 0.64, fy) * (1.0 - smoothstep(0.66, 0.69, fy));
 						float shelfy = fract((fy - 0.18) / 0.14);
 						float shelf = step(shelfy, 0.12) * step(0.18, fy) * step(fy, 0.6);
-						vec2 cell = vec2(floor(u * 7.0), floor((fy - 0.18) / 0.14 * 2.0));
+						// Goods: narrow packages of varied height standing on each shelf,
+						// muted colours with gaps between them, not a flat colour grid.
+						vec2 cell = vec2(floor(u * 16.0), floor((fy - 0.18) / 0.14));
 						float gh = hash(cell + seed * 5.0);
+						float gw = fract(u * 16.0);
+						float top = 0.25 + 0.6 * hash(cell + seed * 11.0);
 						vec3 goods = 0.5 + 0.5 * cos(6.2831 * (gh + vec3(0.0, 0.33, 0.67)));
-						float item = step(0.35, gh) * step(0.2, shelfy) * step(fy, 0.6) * step(0.18, fy);
+						goods *= 0.75 + 0.25 * step(0.5, fract(shelfy * 3.0 + gh));
+						float item = step(0.22, gh) * step(0.12, gw) * step(gw, 0.88)
+							* step(0.14, shelfy) * step(shelfy, top) * step(fy, 0.6) * step(0.18, fy);
 						float counter = step(fy, 0.22) * step(0.125, fy);
 						col = room;
-						col = mix(col, mix(vec3(0.3), goods, 0.6) * 0.32, item);
+						col = mix(col, mix(vec3(0.3), goods, 0.45) * 0.3, item);
 						col = mix(col, vec3(0.25, 0.18, 0.1), shelf);
 						col = mix(col, vec3(0.16, 0.11, 0.07), counter);
 						vec3 light = vec3(1.0, 0.88, 0.65);

@@ -37,6 +37,8 @@ var street_samples: Array = []  # [{p: Vector2, dir: Vector2, w: float}]
 var traffic_paths: Array = []  # [{pts: PackedVector2Array, w: float}] for drivable streets
 var hud
 var _spawn_xz := Vector2.ZERO
+var _bmin := Vector2(INF, INF)  # extent of the mapped buildings
+var _bmax := Vector2(-INF, -INF)
 
 const CarTarget := preload("res://scripts/car_target.gd")
 const Fence := preload("res://scripts/fence.gd")
@@ -116,6 +118,9 @@ func build_city(text: String) -> void:
 		if tags.has("building"):
 			if _add_building(bst, pts, tags, int(el.get("id", 0))):
 				stats.buildings += 1
+				for q in pts:
+					_bmin = _bmin.min(q)
+					_bmax = _bmax.max(q)
 			else:
 				stats.skipped += 1
 		elif tags.has("highway") and ROAD_WIDTHS.has(tags.highway):
@@ -144,6 +149,7 @@ func build_city(text: String) -> void:
 					var nb := 1 if e == 0 else pts.size() - 2
 					sign_spots.append({"name": String(tags.name), "p": pts[e], "dir": (pts[e] - pts[nb]).normalized(), "w": w})
 
+	_add_backdrop(bst)
 	_add_ground()
 	_add_mesh(bst.commit(), Art.facade_material(), true, "Buildings")
 	_add_mesh(rst.commit(), Art.street_material(true), false, "Roads")
@@ -221,6 +227,61 @@ func _add_building(st: SurfaceTool, pts: PackedVector2Array, tags: Dictionary, i
 		st.set_normal(Vector3.UP)
 		st.add_vertex(Vector3(pts[i].x, h, pts[i].y))
 	return true
+
+func _add_backdrop(st: SurfaceTool) -> void:
+	# Two rows of anonymous blocks just past the map edge, so the city doesn't end in
+	# an empty plain. They ring the mapped buildings (OSM streets run on past them),
+	# and any block a street would cross is left out so the streets stay open.
+	var lo := _bmin
+	var hi := _bmax
+	if lo.x > hi.x:
+		return
+	var keep := shop_edges.size()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var id := 900000
+	var n := 0
+	for row in 2:
+		var off: float = 8.0 if row == 0 else 42.0
+		var depth: float = 26.0 if row == 0 else 30.0
+		for side in 4:
+			var horizontal := side < 2  # blocks along an x-running edge
+			var from: float = (lo.x if horizontal else lo.y) - off - depth
+			var to: float = (hi.x if horizontal else hi.y) + off + depth
+			var t := from
+			while t < to:
+				var w := rng.randf_range(16.0, 30.0)
+				var a: Vector2
+				var b: Vector2
+				match side:
+					0: a = Vector2(t, lo.y - off - depth); b = Vector2(t + w, lo.y - off)
+					1: a = Vector2(t, hi.y + off); b = Vector2(t + w, hi.y + off + depth)
+					2: a = Vector2(lo.x - off - depth, t); b = Vector2(lo.x - off, t + w)
+					_: a = Vector2(hi.x + off, t); b = Vector2(hi.x + off + depth, t + w)
+				t += w + rng.randf_range(0.0, 3.0)
+				var blocked := _street_crosses(Rect2(a, b - a).grow(2.0))
+				if blocked:
+					continue
+				var pts := PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)])
+				var h := rng.randf_range(13.0, 24.0) + row * rng.randf_range(4.0, 16.0)
+				id += 1
+				if _add_building(st, pts, {"height": str(h)}, id):
+					n += 1
+	shop_edges.resize(keep)  # no storefronts or signs out here
+	print("BACKDROP blocks=%d" % n)
+
+func _street_crosses(r: Rect2) -> bool:
+	for sg in road_segs:
+		var g := r.grow(sg[2])
+		var p0: Vector2 = sg[0]
+		var p1: Vector2 = sg[1]
+		if g.has_point(p0) or g.has_point(p1):
+			return true
+		var gc := [g.position, Vector2(g.end.x, g.position.y), g.end, Vector2(g.position.x, g.end.y)]
+		for k in 4:
+			if Geometry2D.segment_intersects_segment(p0, p1, gc[k], gc[(k + 1) % 4]) != null:
+				return true
+	return false
 
 func _signed_area(pts: PackedVector2Array) -> float:
 	var s := 0.0
@@ -565,6 +626,14 @@ func _spawn_gameplay() -> void:
 	_add_shop_signs()
 	_spawn_traffic(8)
 	_start_ambience()
+	if "--pose=edge" in OS.get_cmdline_user_args():
+		# Debug view: from the street sample nearest the east map edge, look outward.
+		var best = street_samples[0]
+		for ss in street_samples:
+			if ss.p.x > best.p.x and ss.p.x < _bmax.x - 25.0:
+				best = ss
+		_player.global_position = Vector3(best.p.x, 0.6, best.p.y)
+		_player._pivot.rotation.y = -PI / 2
 	if "--pose=traffic" in OS.get_cmdline_user_args():
 		# Debug view: stand on the sidewalk beside a moving car, camera on it.
 		var cars_t := get_tree().get_nodes_in_group("traffic")
@@ -828,8 +897,10 @@ func _add_shop_signs() -> void:
 			l.font_size = 96
 			# Fill ~60% of the band height; long names shrink to fit the 6 m front.
 			l.pixel_size = 0.0072 * minf(1.0, 11.0 / float(l.text.length()))
-			l.modulate = Color(0.95, 0.9, 0.75)
-			l.outline_size = 0
+			l.modulate = Color(0.97, 0.94, 0.84)
+			# Dark outline keeps the lettering readable on light bands (mustard, cream).
+			l.outline_size = 14
+			l.outline_modulate = Color(0.06, 0.05, 0.04)
 			l.double_sided = false
 			l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(l)

@@ -151,13 +151,11 @@ static func person(tints: Dictionary, height := 1.8) -> Node3D:
 		model.position.y = -box.position.y * s
 	# Soft contact shadow under the feet, so characters stay grounded even where the
 	# directional shadow map is too coarse to show a thin figure.
-	var blob := Decal.new()
-	blob.size = Vector3(0.8, 0.5, 0.8)
-	blob.position.y = 0.05
-	blob.normal_fade = 0.5
+	# A flat, unlit quad rather than a Decal: decals were too faint on the PC renderer.
 	var g := Gradient.new()
-	g.set_color(0, Color(0, 0, 0, 0.85))
+	g.set_color(0, Color(0, 0, 0, 0.9))
 	g.set_color(1, Color(0, 0, 0, 0))
+	g.add_point(0.5, Color(0, 0, 0, 0.6))
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
 	gt.fill = GradientTexture2D.FILL_RADIAL
@@ -165,8 +163,20 @@ static func person(tints: Dictionary, height := 1.8) -> Node3D:
 	gt.fill_to = Vector2(1.0, 0.5)
 	gt.width = 64
 	gt.height = 64
-	blob.texture_albedo = gt
-	blob.cull_mask = 1
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.albedo_texture = gt
+	bm.albedo_color = Color(1, 1, 1, 1)
+	bm.render_priority = -1
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(0.85, 0.85)
+	pm.material = bm
+	var blob := MeshInstance3D.new()
+	blob.mesh = pm
+	blob.position.y = 0.025
+	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	blob.name = "ContactShadow"
 	holder.add_child(blob)
 	var ap := anim_player(holder)
 	if ap:
