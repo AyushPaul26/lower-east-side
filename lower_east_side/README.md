@@ -24,8 +24,10 @@ From that data the game generates:
 ## Debug options
 
 - `godot --path . -- --autotest` runs a scripted pass through the whole loop, checks each step, and exits with code 1 if any check fails. Unit tests: `godot --headless --path . --script res://tests/run_tests.gd`.
-- `godot --path . -- --screenshot=out.png` saves a frame and quits. Add `--pose=cards` to frame the card game.
+- `godot --path . -- --screenshot=out.png` saves a frame and quits. Add `--pose=cards` to frame the card game, `--pose=traffic` to frame a moving car, or `--pose=edge` to look out over the east map edge.
 - Set the environment variable `SIGNPROBE=<n>` to spawn facing shop sign number n.
+
+These switches only work in debug builds (running from the Godot editor binary, or a debug export). Release exports ignore them.
 
 ## Optional assets
 

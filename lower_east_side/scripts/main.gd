@@ -50,6 +50,7 @@ const MapData := preload("res://scripts/map_data.gd")
 const TrafficCar := preload("res://scripts/traffic_car.gd")
 
 func _ready() -> void:
+	_read_debug_switches()
 	randomize()
 	var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and Art.apply_sky(we.environment):
@@ -696,7 +697,7 @@ func _spawn_gameplay() -> void:
 	_add_shop_signs()
 	_spawn_traffic(8)
 	_start_ambience()
-	if "--pose=edge" in OS.get_cmdline_user_args():
+	if _debug.get("--pose") == "edge":
 		# Debug view: from the street sample nearest the east map edge, look outward.
 		var best = street_samples[0]
 		for ss in street_samples:
@@ -704,7 +705,7 @@ func _spawn_gameplay() -> void:
 				best = ss
 		_player.global_position = Vector3(best.p.x, 0.6, best.p.y)
 		_player._pivot.rotation.y = -PI / 2
-	if "--pose=traffic" in OS.get_cmdline_user_args():
+	if _debug.get("--pose") == "traffic":
 		# Debug view: stand on the sidewalk beside a moving car, camera on it.
 		var cars_t := get_tree().get_nodes_in_group("traffic")
 		if not cars_t.is_empty():
@@ -719,9 +720,9 @@ func _spawn_gameplay() -> void:
 			_player.global_position = Vector3(pp.x, 0.6, pp.y)
 			var look := tc.global_position - _player.global_position
 			_player._pivot.rotation.y = atan2(-look.x, -look.z) + 0.25
-	if "--autotest" in OS.get_cmdline_user_args():
+	if _debug.has("--autotest"):
 		_autotest()
-	if "--pose=cards" in OS.get_cmdline_user_args() and placed.has("cards"):
+	if _debug.get("--pose") == "cards" and placed.has("cards"):
 		GameState.add_cash(410)
 		GameState.add_heat(30)
 		var ts: Vector2 = placed.cards.get_meta("to_street")
@@ -734,10 +735,9 @@ func _spawn_gameplay() -> void:
 		await get_tree().create_timer(0.3).timeout
 		placed.cards.use(_player)
 		await get_tree().create_timer(0.8).timeout
-		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--screenshot="):
-				get_viewport().get_texture().get_image().save_png(a.get_slice("=", 1))
-				get_tree().quit()
+		if _debug.has("--screenshot"):
+			get_viewport().get_texture().get_image().save_png(_debug["--screenshot"])
+			get_tree().quit()
 
 var _placed := {}
 
@@ -817,7 +817,7 @@ func _process_cops() -> void:
 			_city.add_child(cop)
 			cop.global_position = Vector3(spot.x, 1.0, spot.y)
 			GameState.toast.emit("Police on the block.")
-			if OS.get_cmdline_user_args().has("--autotest"):
+			if _debug.has("--autotest"):
 				print("cop spawn dist=%.1f" % spot.distance_to(pp))
 
 func _can_see(from: Vector2, to: Vector3) -> bool:
@@ -849,7 +849,7 @@ func _calm_down() -> void:
 
 func _finish_autotest() -> void:
 	print("AUTOTEST %s: %d failure(s)" % ["FAILED" if _failures.size() > 0 else "PASSED", _failures.size()])
-	if not Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--screenshot=")):
+	if not _debug.has("--screenshot"):
 		get_tree().quit(1 if _failures.size() > 0 else 0)
 
 func _autotest() -> void:
@@ -946,15 +946,27 @@ func _autotest() -> void:
 	_check(GameState.goal_done, "owning a business with $%d reaches the goal" % GameState.GOAL_CASH)
 	_finish_autotest()
 
+# Debug switches (--autotest, --pose=..., --screenshot=..., SIGNPROBE), read once in
+# _ready. Empty in release builds, so exported games ignore them.
+var _debug := {}
+
+func _read_debug_switches() -> void:
+	if not OS.is_debug_build():
+		return
+	for a in OS.get_cmdline_user_args():
+		_debug[a.get_slice("=", 0)] = a.get_slice("=", 1) if "=" in a else true
+	if OS.has_environment("SIGNPROBE"):
+		_debug["SIGNPROBE"] = OS.get_environment("SIGNPROBE")
+	set_process(_debug.has("--screenshot"))
+
 # Debug helper: `godot --path . -- --screenshot=out.png` saves a frame and quits.
 var _shot_frames := 0
 func _process(_delta: float) -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--screenshot="):
-			_shot_frames += 1
-			if _shot_frames == 160:
-				get_viewport().get_texture().get_image().save_png(a.get_slice("=", 1))
-				get_tree().quit()
+	if _debug.has("--screenshot"):
+		_shot_frames += 1
+		if _shot_frames == 160:
+			get_viewport().get_texture().get_image().save_png(_debug["--screenshot"])
+			get_tree().quit()
 
 const SHOP_NAMES := ["DELI", "LAUNDROMAT", "NAIL SALON", "99c STORE", "CHECK CASHING", "PIZZA",
 	"TAILOR", "LIQUORS", "PHARMACY", "HARDWARE", "BARBER", "DUMPLINGS", "CHINESE FOOD",
@@ -1025,8 +1037,8 @@ func _add_shop_signs() -> void:
 			l.global_position = Vector3(p.x, 2.84, p.y) + Vector3(n2.x, 0, n2.y) * 0.05
 			l.rotation.y = atan2(n2.x, n2.y)
 			count += 1
-	if OS.has_environment("SIGNPROBE") and holder.get_child_count() > 0:
-		var lab: Label3D = holder.get_child(int(OS.get_environment("SIGNPROBE")) % holder.get_child_count())
+	if _debug.has("SIGNPROBE") and holder.get_child_count() > 0:
+		var lab: Label3D = holder.get_child(int(_debug["SIGNPROBE"]) % holder.get_child_count())
 		var nn := lab.global_transform.basis.z
 		_player.global_position = lab.global_position + nn * 9.0 + Vector3(0, -2.5, 0)
 		_player._pivot.rotation.y = atan2(nn.x, nn.z)
