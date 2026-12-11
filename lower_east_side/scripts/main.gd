@@ -171,6 +171,7 @@ func build_city(text: String) -> void:
 					var nb := 1 if e == 0 else pts.size() - 2
 					sign_spots.append({"name": String(tags.name), "p": pts[e], "dir": (pts[e] - pts[nb]).normalized(), "w": w})
 
+	_build_road_grid()
 	_add_backdrop(bst)
 	_add_ground()
 	_add_mesh(bst.commit(), Art.facade_material(), true, "Buildings")
@@ -294,7 +295,7 @@ func _add_backdrop(st: SurfaceTool) -> void:
 	print("BACKDROP blocks=%d" % n)
 
 func _street_crosses(r: Rect2) -> bool:
-	for sg in road_segs:
+	for sg in _road_segs_in(r):
 		var g := r.grow(sg[2])
 		var p0: Vector2 = sg[0]
 		var p1: Vector2 = sg[1]
@@ -402,11 +403,57 @@ func _is_open(p: Vector2) -> bool:
 
 func _on_road(p: Vector2, margin: float) -> bool:
 	# True if p is on (or within margin of) any street surface, intersections included.
-	for r in road_segs:
-		var q := Geometry2D.get_closest_point_to_segment(p, r[0], r[1])
-		if q.distance_to(p) < r[2] + margin:
+	# Placement calls this millions of times, so only test segments in p's grid cell.
+	if margin > ROAD_GRID_PAD or _road_grid.is_empty():
+		for r in road_segs:
+			if Geometry2D.get_closest_point_to_segment(p, r[0], r[1]).distance_to(p) < r[2] + margin:
+				return true
+		return false
+	for i in _road_grid.get(_road_cell(p), []):
+		var r: Array = road_segs[i]
+		if Geometry2D.get_closest_point_to_segment(p, r[0], r[1]).distance_to(p) < r[2] + margin:
 			return true
 	return false
+
+# Uniform grid over road_segs. Each segment is stored in every cell its bounding box,
+# grown by its half width plus ROAD_GRID_PAD, touches. Any segment within
+# half_width + margin (margin <= ROAD_GRID_PAD) of a point is in that point's cell.
+const ROAD_GRID_CELL := 20.0
+const ROAD_GRID_PAD := 2.0
+var _road_grid := {}  # Vector2i cell -> Array of indices into road_segs
+
+func _road_cell(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / ROAD_GRID_CELL), floori(p.y / ROAD_GRID_CELL))
+
+func _build_road_grid() -> void:
+	_road_grid.clear()
+	for i in road_segs.size():
+		var r: Array = road_segs[i]
+		var box := Rect2(r[0], Vector2.ZERO).expand(r[1]).grow(r[2] + ROAD_GRID_PAD)
+		var c0 := _road_cell(box.position)
+		var c1 := _road_cell(box.end)
+		for cx in range(c0.x, c1.x + 1):
+			for cy in range(c0.y, c1.y + 1):
+				var key := Vector2i(cx, cy)
+				if not _road_grid.has(key):
+					_road_grid[key] = []
+				_road_grid[key].append(i)
+
+func _road_segs_in(r: Rect2) -> Array:
+	# Every segment whose half width (+ pad) reaches into the rectangle, each once.
+	if _road_grid.is_empty():
+		return road_segs
+	var c0 := _road_cell(r.position)
+	var c1 := _road_cell(r.end)
+	var seen := {}
+	var out := []
+	for cx in range(c0.x, c1.x + 1):
+		for cy in range(c0.y, c1.y + 1):
+			for i in _road_grid.get(Vector2i(cx, cy), []):
+				if not seen.has(i):
+					seen[i] = true
+					out.append(road_segs[i])
+	return out
 
 func _plate_clear(p: Vector2, r: float) -> bool:
 	for i in 8:
