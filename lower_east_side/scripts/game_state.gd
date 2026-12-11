@@ -24,6 +24,19 @@ func add_cash(amount: int, reason := "") -> void:
 	cash_changed.emit(cash)
 	if reason != "":
 		toast.emit(("+$%d  %s" if amount >= 0 else "-$%d  %s") % [abs(amount), reason])
+	_check_goal()
+
+## Records a business as owned. Buying one can complete the goal when the
+## cash left over is already enough, so check it here as well as on income.
+func add_business(id: String) -> void:
+	owned[id] = true
+	_check_goal()
+
+## True for a moment after a bust, so things the bust cut short can skip their penalties.
+func just_busted() -> bool:
+	return _bust_grace > 0.0
+
+func _check_goal() -> void:
 	if not goal_done and cash >= GOAL_CASH and owned.size() > 0:
 		goal_done = true
 		goal_reached.emit()

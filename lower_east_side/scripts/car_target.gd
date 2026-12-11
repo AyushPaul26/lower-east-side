@@ -8,6 +8,7 @@ const HEAT := 14.0
 var looted := false
 var _timer := 0.0
 var _model: Node3D
+var _paint := Color.WHITE  # marker colour before a break-in
 
 func _ready() -> void:
 	var colors := [Color(0.2, 0.25, 0.4), Color(0.5, 0.1, 0.1), Color(0.75, 0.75, 0.72), Color(0.1, 0.1, 0.1), Color(0.75, 0.6, 0.2)]
@@ -35,7 +36,8 @@ func use(player) -> void:
 	looted = true
 	_timer = RESPAWN
 	Art.play(get_tree(), "break_in")
-	marker.mesh.material.albedo_color = marker.mesh.material.albedo_color.darkened(0.5)
+	_paint = marker.mesh.material.albedo_color
+	marker.mesh.material.albedo_color = _paint.darkened(0.5)
 	var item: String = LOOT[randi() % LOOT.size()]
 	player.carry(item)
 	GameState.add_heat(HEAT)
@@ -46,4 +48,5 @@ func _process(delta: float) -> void:
 		_timer -= delta
 		if _timer <= 0.0:
 			looted = false
-			marker.mesh.material.albedo_color = marker.mesh.material.albedo_color.lightened(0.5)
+			# Restore the stored colour: lightened() does not undo darkened().
+			marker.mesh.material.albedo_color = _paint

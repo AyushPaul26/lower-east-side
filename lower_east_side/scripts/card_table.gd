@@ -38,7 +38,7 @@ func use(player) -> void:
 			var win := 90 if perfect else 55
 			GameState.add_heat(HEAT_WIN)
 			GameState.add_cash(win, "perfect hustle" if perfect else "mark paid up")
-		else:
+		elif not GameState.just_busted():  # a bust ended the game; it isn't a lost hand
 			GameState.add_heat(HEAT_LOSE)
 			GameState.toast.emit("The mark caught on and started yelling."))
 

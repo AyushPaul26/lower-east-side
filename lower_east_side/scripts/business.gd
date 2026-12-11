@@ -32,8 +32,8 @@ func use(_player) -> void:
 	if not owned:
 		if GameState.spend(price):
 			owned = true
-			GameState.owned[business_name] = true
 			GameState.toast.emit("You own the %s. It earns while you're out." % business_name.to_lower())
+			GameState.add_business(business_name)
 			marker.mesh.material.albedo_color = Color(0.25, 0.75, 0.4)
 			_refresh()
 		return

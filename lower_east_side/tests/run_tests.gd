@@ -6,7 +6,7 @@ extends SceneTree
 const GameStateScript := preload("res://scripts/game_state.gd")
 const MapData := preload("res://scripts/map_data.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches"]
 
 var _failed := 0
 var _passed := 0
@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_map_data()
 	_test_card_timing()
 	_test_road_grid()
+	await _test_glitches()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -171,3 +172,37 @@ func _test_road_grid() -> void:
 	_check(with_grid == full_scan, "_street_crosses with the grid matches a full scan")
 	main.free()
 	_finished.append("road_grid")
+
+func _test_glitches() -> void:
+	# #10: buying a business with enough cash left over completes the goal.
+	var gs := _state()
+	gs.cash = gs.GOAL_CASH + 600
+	_check(gs.spend(600), "spend works with enough cash")
+	gs.add_business("BODEGA")
+	_check(gs.goal_done, "buying a business with $%d left reaches the goal" % gs.GOAL_CASH)
+	# #10: a bust is visible for a moment, so a cancelled card game skips its penalty.
+	_check(not gs.just_busted(), "no bust yet")
+	gs.bust()
+	_check(gs.just_busted(), "just_busted() is true right after a bust")
+	gs._process(gs.BUST_GRACE + 0.1)
+	_check(not gs.just_busted(), "just_busted() clears after the grace period")
+	gs.free()
+	# #10: a looted car gets its exact colour back when it respawns.
+	var fake := GDScript.new()
+	fake.source_code = "extends Node3D\nvar carrying := \"\"\nfunc carry(item): carrying = item\n"
+	fake.reload()
+	var player: Node3D = fake.new()
+	var car: Node3D = load("res://scripts/car_target.gd").new()
+	root.add_child(player)
+	root.add_child(car)
+	await process_frame  # let _ready build the marker
+	var paint: Color = car.marker.mesh.material.albedo_color
+	for i in 3:
+		car.use(player)
+		player.carrying = ""
+		car._process(car.RESPAWN + 0.1)
+	_check(car.marker.mesh.material.albedo_color.is_equal_approx(paint), "a car keeps its colour after three break-ins")
+	car.free()
+	player.free()
+	root.get_node("GameState").heat = 0.0
+	_finished.append("glitches")
