@@ -9,8 +9,8 @@ None of these require attribution; they are listed so it is clear where each fil
 | fonts/AtkinsonHyperlegible-*.ttf | Atkinson Hyperlegible, Braille Institute (via github.com/google/fonts) | SIL OFL 1.1 (fonts/OFL-AtkinsonHyperlegible.txt) |
 | tex/ | ambientCG (ambientcg.com) | CC0 |
 | sky/ | Poly Haven (polyhaven.com) | CC0 |
-| cars/ | Kenney Car Kit (kenney.nl/assets/car-kit) | CC0 |
-| sfx/ | Kenney audio packs (kenney.nl) | CC0 |
+| cars/ | Kenney, vehicle-truck models from Starter Kit Racing (github.com/KenneyNL/Starter-Kit-Racing) | CC0 |
+| sfx/ | Kenney starter kits on GitHub: City Builder (click, goal, ambience), Platformer (cash, walking), Racing (break_in, engine), FPS (alert, bust) (github.com/KenneyNL) | CC0 |
 | chars/mannequiny.glb | GDQuest Open 3D Mannequin (github.com/gdquest-demos/godot-3d-mannequin). Credit: GDQuest and contributors (https://www.gdquest.com/) | CC-BY 4.0 (attribution required) |
 
 Map data (c) OpenStreetMap contributors, ODbL.

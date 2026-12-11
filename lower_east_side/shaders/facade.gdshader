@@ -95,7 +95,8 @@ void fragment() {
 					rough = 0.18;
 					metal = 0.0;
 					glass = true;
-					if (r > 0.55) {
+					// Lit or dark per whole shopfront, so each room reads as one space.
+					if (hash(vec2(floor(u / 6.0), seed + 9.0)) > 0.4) {
 						// Open, lit shop seen through the glass: dark room, a bright ceiling
 						// light strip, shelves stocked with coloured goods, a counter in front.
 						vec3 room = vec3(0.07, 0.055, 0.04);
@@ -113,7 +114,16 @@ void fragment() {
 						col = mix(col, vec3(0.16, 0.11, 0.07), counter);
 						vec3 light = vec3(1.0, 0.88, 0.65);
 						col = mix(col, light, lamp);
-						glow = col * (0.7 + 1.5 * lamp);
+						// Depth: the side walls of the room fall off into shadow at the
+						// edges of the pane, and the light pools in the middle.
+						float lx = clamp((fract(u / 6.0) - 0.075) / 0.91, 0.0, 1.0);
+						float ly = clamp((fy - 0.125) / 0.57, 0.0, 1.0);
+						float inner = smoothstep(0.0, 0.16, lx) * smoothstep(0.0, 0.16, 1.0 - lx);
+						float pool = 1.0 - 0.55 * pow(abs(lx - 0.5) * 2.0, 2.0);
+						vec3 side = room * (0.35 + 0.65 * ly);
+						col = mix(side, col, inner) * pool;
+						col *= mix(0.55, 1.0, smoothstep(0.0, 0.25, ly));  // floor in shade
+						glow = col * (0.7 + 1.5 * lamp) * (0.35 + 0.65 * inner);
 					}
 				}
 				brick = false;

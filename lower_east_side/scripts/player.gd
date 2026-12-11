@@ -16,6 +16,7 @@ var _model: Node3D
 var _nearby: Array = []
 
 var carrying := ""
+var _steps: AudioStreamPlayer
 var frozen := false
 
 func _ready() -> void:
@@ -72,6 +73,25 @@ func _ready() -> void:
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
+func _footsteps(hs: float) -> void:
+	if _steps == null:
+		var s: AudioStream = Art.res(Art.SFX + "walking.ogg")
+		if s == null:
+			return
+		if s is AudioStreamOggVorbis:
+			(s as AudioStreamOggVorbis).loop = true
+		_steps = AudioStreamPlayer.new()
+		_steps.stream = s
+		_steps.volume_db = -10.0
+		add_child(_steps)
+	var moving := hs > 0.5 and is_on_floor() and not frozen
+	if moving:
+		_steps.pitch_scale = clamp(hs / walk_speed, 0.9, 1.5)
+		if not _steps.playing:
+			_steps.play()
+	elif _steps.playing:
+		_steps.stop()
+
 func set_nearby(thing, inside: bool) -> void:
 	if inside and not _nearby.has(thing):
 		_nearby.append(thing)
@@ -124,6 +144,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = 0
 		velocity.z = 0
 		move_and_slide()
+		_footsteps(0.0)
 		return
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (_pivot.global_transform.basis * Vector3(input.x, 0, input.y))
@@ -140,9 +161,10 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0, speed * 10 * delta)
 		velocity.z = move_toward(velocity.z, 0, speed * 10 * delta)
 	move_and_slide()
+	var hs := Vector2(velocity.x, velocity.z).length()
 	if _model:
-		var hs := Vector2(velocity.x, velocity.z).length()
 		Art.animate(_model, hs > 0.5, clamp(hs / 6.0, 0.7, 1.4) if hs > 0.5 else 1.0)
+	_footsteps(hs)
 
 	if global_position.y < -20:
 		global_position = Vector3(0, 3, 0)

@@ -34,6 +34,7 @@ var sign_spots: Array = []  # street ends, for corner signs
 var shop_edges: Array = []  # [a, b, outward normal] for ground-floor walls
 var road_segs: Array = []  # [a, b, half_width] for every street surface
 var street_samples: Array = []  # [{p: Vector2, dir: Vector2, w: float}]
+var traffic_paths: Array = []  # [{pts: PackedVector2Array, w: float}] for drivable streets
 var hud
 var _spawn_xz := Vector2.ZERO
 
@@ -43,6 +44,7 @@ const CardTable := preload("res://scripts/card_table.gd")
 const Business := preload("res://scripts/business.gd")
 const Cop := preload("res://scripts/cop.gd")
 const HUD := preload("res://scripts/hud.gd")
+const TrafficCar := preload("res://scripts/traffic_car.gd")
 
 func _ready() -> void:
 	randomize()
@@ -128,6 +130,8 @@ func build_city(text: String) -> void:
 			if w >= 9.0:
 				for p in pts:
 					spawn_candidates.append(p)
+				if pts.size() >= 2:
+					traffic_paths.append({"pts": pts, "w": w})
 			if w >= 9.0:
 				for i in pts.size() - 1:
 					var seg_len := pts[i].distance_to(pts[i + 1])
@@ -559,6 +563,23 @@ func _spawn_gameplay() -> void:
 	print("GAMEPLAY_SPAWNED bodega=%s cards=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("cards"), placed.has("fence"), cars.size()])
 	_placed = placed
 	_add_shop_signs()
+	_spawn_traffic(8)
+	_start_ambience()
+	if "--pose=traffic" in OS.get_cmdline_user_args():
+		# Debug view: stand on the sidewalk beside a moving car, camera on it.
+		var cars_t := get_tree().get_nodes_in_group("traffic")
+		if not cars_t.is_empty():
+			var tc: Node3D = cars_t[0]
+			var hw: float = tc.half_width
+			var e: Array = tc._seg_ends()
+			var fwd: Vector2 = (e[1] - e[0]).normalized()
+			var right := Vector2(-fwd.y, fwd.x)
+			for held in cars_t:
+				held.set_physics_process(false)  # hold still for the screenshot
+			var pp: Vector2 = e[0] + fwd * (tc._t + 9.0) + right * (hw + 1.2)
+			_player.global_position = Vector3(pp.x, 0.6, pp.y)
+			var look := tc.global_position - _player.global_position
+			_player._pivot.rotation.y = atan2(-look.x, -look.z) + 0.25
 	if "--autotest" in OS.get_cmdline_user_args():
 		_autotest()
 	if "--pose=cards" in OS.get_cmdline_user_args() and placed.has("cards"):
@@ -580,6 +601,45 @@ func _spawn_gameplay() -> void:
 				get_tree().quit()
 
 var _placed := {}
+
+func _spawn_traffic(count: int) -> void:
+	# Cars start spread over the longest streets near the player, away from each other.
+	var paths := traffic_paths.duplicate()
+	paths.sort_custom(func(a, b): return _path_len(a.pts) > _path_len(b.pts))
+	paths = paths.slice(0, 12)
+	var n := 0
+	for i in count:
+		if paths.is_empty():
+			break
+		var tp: Dictionary = paths[i % paths.size()]
+		var pts: PackedVector2Array = tp.pts
+		var seg := randi() % (pts.size() - 1)
+		var car := TrafficCar.new()
+		car.player = _player
+		car.network = traffic_paths
+		_city.add_child(car)
+		car.start(pts, tp.w * 0.5, seg, 1 if i % 2 == 0 else -1)
+		n += 1
+	print("TRAFFIC cars=%d paths=%d" % [n, traffic_paths.size()])
+
+func _path_len(pts: PackedVector2Array) -> float:
+	var d := 0.0
+	for i in pts.size() - 1:
+		d += pts[i].distance_to(pts[i + 1])
+	return d
+
+func _start_ambience() -> void:
+	var s: AudioStream = Art.res(Art.SFX + "ambience.ogg")
+	if s == null:
+		return
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.volume_db = -16.0
+	p.name = "Ambience"
+	add_child(p)
+	p.play()
 
 func _process_cops() -> void:
 	var want: int = [0, 0, 2, 4][GameState.heat_level()]
@@ -631,6 +691,9 @@ func _autotest() -> void:
 	var p := _player
 	var log := func(msg): print("AUTOTEST ", msg, " | cash=", GameState.cash, " heat=", snappedf(GameState.heat, 0.1))
 	log.call("start")
+	var tcars := get_tree().get_nodes_in_group("traffic")
+	var t0 := tcars.map(func(c): return c.global_position)
+	var turns0 := tcars.map(func(c): return c.path)
 	for key in ["bodega", "cards", "fence"]:
 		var n: Node3D = _placed[key]
 		var xz := Vector2(n.global_position.x, n.global_position.z)
@@ -684,6 +747,13 @@ func _autotest() -> void:
 	log.call("bodega register $%d" % _placed.bodega.register)
 	_placed.bodega.use(p)
 	log.call("collected")
+	var moved := []
+	var changed := 0
+	for i in tcars.size():
+		moved.append(snappedf(tcars[i].global_position.distance_to(t0[i]), 0.1))
+		if tcars[i].path != turns0[i]:
+			changed += 1
+	log.call("traffic moved %s, %d cars took another street" % [str(moved), changed])
 	GameState.add_cash(GameState.GOAL_CASH)
 	log.call("goal_done=%s" % GameState.goal_done)
 	if not Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--screenshot=")):

@@ -21,7 +21,7 @@ Controls: WASD to move, Shift to sprint, Space to jump, E to use, mouse to look,
 
 ## Status
 
-Playable slice. Cars and sound effects are not in yet.
+Playable slice: car break-ins and a fence, a street card game, a bodega to buy, heat and police, moving traffic, and street sound. Next on the list: street dice.
 
 ## Licence and credits
 
@@ -31,5 +31,6 @@ The code is licensed under the Apache License 2.0 (see `LICENSE`).
 - Character: GDQuest Open 3D Mannequin, CC-BY 4.0, by GDQuest and contributors.
 - Fonts: League Gothic and Atkinson Hyperlegible, under the SIL Open Font License (licence files in `lower_east_side/assets/fonts`).
 - Textures from ambientCG and the sky HDRI from Poly Haven, CC0.
+- Vehicles and sound effects from Kenney's starter kits (github.com/KenneyNL), CC0.
 
 Full asset credits are in `lower_east_side/assets/CREDITS.md`.

@@ -152,11 +152,11 @@ static func person(tints: Dictionary, height := 1.8) -> Node3D:
 	# Soft contact shadow under the feet, so characters stay grounded even where the
 	# directional shadow map is too coarse to show a thin figure.
 	var blob := Decal.new()
-	blob.size = Vector3(1.1, 0.5, 1.1)
+	blob.size = Vector3(0.8, 0.5, 0.8)
 	blob.position.y = 0.05
 	blob.normal_fade = 0.5
 	var g := Gradient.new()
-	g.set_color(0, Color(0, 0, 0, 0.6))
+	g.set_color(0, Color(0, 0, 0, 0.85))
 	g.set_color(1, Color(0, 0, 0, 0))
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
