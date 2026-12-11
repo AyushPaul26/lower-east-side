@@ -153,9 +153,9 @@ static func person(tints: Dictionary, height := 1.8) -> Node3D:
 	# directional shadow map is too coarse to show a thin figure.
 	# A flat, unlit quad rather than a Decal: decals were too faint on the PC renderer.
 	var g := Gradient.new()
-	g.set_color(0, Color(0, 0, 0, 0.9))
+	g.set_color(0, Color(0, 0, 0, 0.95))
 	g.set_color(1, Color(0, 0, 0, 0))
-	g.add_point(0.5, Color(0, 0, 0, 0.6))
+	g.add_point(0.45, Color(0, 0, 0, 0.85))
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
 	gt.fill = GradientTexture2D.FILL_RADIAL
@@ -170,7 +170,7 @@ static func person(tints: Dictionary, height := 1.8) -> Node3D:
 	bm.albedo_color = Color(1, 1, 1, 1)
 	bm.render_priority = -1
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(0.85, 0.85)
+	pm.size = Vector2(0.7, 0.7)
 	pm.material = bm
 	var blob := MeshInstance3D.new()
 	blob.mesh = pm

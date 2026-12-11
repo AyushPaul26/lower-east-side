@@ -251,7 +251,7 @@ func _add_building(st: SurfaceTool, pts: PackedVector2Array, tags: Dictionary, i
 	return true
 
 func _add_backdrop(st: SurfaceTool) -> void:
-	# Two rows of anonymous blocks just past the map edge, so the city doesn't end in
+	# Three rows of anonymous blocks just past the map edge, so the city doesn't end in
 	# an empty plain. They ring the mapped buildings (OSM streets run on past them),
 	# and any block a street would cross is left out so the streets stay open.
 	var lo := _bmin
@@ -263,9 +263,9 @@ func _add_backdrop(st: SurfaceTool) -> void:
 	rng.seed = 4242
 	var id := 900000
 	var n := 0
-	for row in 2:
-		var off: float = 8.0 if row == 0 else 42.0
-		var depth: float = 26.0 if row == 0 else 30.0
+	for row in 3:
+		var off: float = [8.0, 42.0, 80.0][row]
+		var depth: float = [26.0, 30.0, 34.0][row]
 		for side in 4:
 			var horizontal := side < 2  # blocks along an x-running edge
 			var from: float = (lo.x if horizontal else lo.y) - off - depth
@@ -281,11 +281,12 @@ func _add_backdrop(st: SurfaceTool) -> void:
 					2: a = Vector2(lo.x - off - depth, t); b = Vector2(lo.x - off, t + w)
 					_: a = Vector2(hi.x + off, t); b = Vector2(hi.x + off + depth, t + w)
 				t += w + rng.randf_range(0.0, 3.0)
-				var blocked := _street_crosses(Rect2(a, b - a).grow(2.0))
+				# The outer ring closes off street views, like a far T-junction.
+				var blocked := row < 2 and _street_crosses(Rect2(a, b - a).grow(2.0))
 				if blocked:
 					continue
 				var pts := PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)])
-				var h := rng.randf_range(13.0, 24.0) + row * rng.randf_range(4.0, 16.0)
+				var h := rng.randf_range(13.0, 24.0) + mini(row, 1) * rng.randf_range(4.0, 16.0) + (6.0 if row == 2 else 0.0)
 				id += 1
 				if _add_building(st, pts, {"height": str(h)}, id):
 					n += 1
@@ -704,9 +705,15 @@ func _spawn_traffic(count: int) -> void:
 			break
 		var tp: Dictionary = paths[i % paths.size()]
 		var pts: PackedVector2Array = tp.pts
+		var area := Rect2(_bmin, _bmax - _bmin).grow(5.0)
 		var seg := randi() % (pts.size() - 1)
+		for tries in 20:
+			if area.has_point(pts[seg]):
+				break
+			seg = randi() % (pts.size() - 1)
 		var car := TrafficCar.new()
 		car.player = _player
+		car.bounds = area
 		car.network = traffic_paths
 		_city.add_child(car)
 		car.start(pts, tp.w * 0.5, seg, 1 if i % 2 == 0 else -1)

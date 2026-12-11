@@ -105,11 +105,14 @@ void fragment() {
 						float shelf = step(shelfy, 0.12) * step(0.18, fy) * step(fy, 0.6);
 						// Goods: narrow packages of varied height standing on each shelf,
 						// muted colours with gaps between them, not a flat colour grid.
-						vec2 cell = vec2(floor(u * 16.0), floor((fy - 0.18) / 0.14));
+						// Each shop gets its own stock: item width, height range and palette.
+						float shop = hash(vec2(floor(u / 6.0), seed + 21.0));
+						float cols = mix(7.0, 20.0, shop);
+						vec2 cell = vec2(floor(u * cols), floor((fy - 0.18) / 0.14));
 						float gh = hash(cell + seed * 5.0);
-						float gw = fract(u * 16.0);
-						float top = 0.25 + 0.6 * hash(cell + seed * 11.0);
-						vec3 goods = 0.5 + 0.5 * cos(6.2831 * (gh + vec3(0.0, 0.33, 0.67)));
+						float gw = fract(u * cols);
+						float top = mix(0.35, 0.55, fract(shop * 7.0)) + 0.35 * hash(cell + seed * 11.0);
+						vec3 goods = 0.5 + 0.5 * cos(6.2831 * (shop + 0.35 * gh + vec3(0.0, 0.33, 0.67)));
 						goods *= 0.75 + 0.25 * step(0.5, fract(shelfy * 3.0 + gh));
 						float item = step(0.22, gh) * step(0.12, gw) * step(gw, 0.88)
 							* step(0.14, shelfy) * step(shelfy, top) * step(fy, 0.6) * step(0.18, fy);

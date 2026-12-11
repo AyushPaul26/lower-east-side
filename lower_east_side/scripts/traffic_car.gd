@@ -14,6 +14,7 @@ var _dir := 1  # 1 = forwards along path, -1 = backwards
 var _speed := 0.0
 var _engine: AudioStreamPlayer3D
 var player: Node3D
+var bounds := Rect2()  # turn around when leaving this (the built-up area)
 var network: Array = []  # every drivable street: [{pts, w}], for turning at corners
 
 func _ready() -> void:
@@ -143,6 +144,11 @@ func _physics_process(delta: float) -> void:
 			_seg = next
 		e = _seg_ends()
 		seg_len = e[0].distance_to(e[1])
+	var here := Vector2(global_position.x, global_position.z)
+	if bounds.has_area() and not bounds.has_point(here) and _t > 1.0:
+		# Past the edge of the city: U-turn in place, back the way we came.
+		_t = maxf(seg_len - _t, 0.0)
+		_dir = -_dir
 	_apply()
 	if _engine:
 		_engine.pitch_scale = 0.7 + 0.5 * (_speed / CRUISE)
