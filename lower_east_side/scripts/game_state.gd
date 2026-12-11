@@ -10,12 +10,14 @@ signal goal_reached
 const GOAL_CASH := 2000
 const HEAT_DECAY_PER_SEC := 1.2
 const HEAT_DECAY_DELAY := 6.0  # seconds after a crime before heat starts dropping
+const BUST_GRACE := 3.0  # seconds after a bust during which further busts are ignored
 
 var cash := 0
 var heat := 0.0
 var owned := {}  # business id -> true
 var goal_done := false
 var _since_crime := 999.0
+var _bust_grace := 0.0
 
 func add_cash(amount: int, reason := "") -> void:
 	cash = max(cash + amount, 0)
@@ -39,6 +41,10 @@ func add_heat(amount: float) -> void:
 	heat_changed.emit(heat)
 
 func bust() -> void:
+	# Several cops can reach the player in the same moment; one arrest per chase.
+	if _bust_grace > 0.0:
+		return
+	_bust_grace = BUST_GRACE
 	var lost := int(cash * 0.5)
 	cash -= lost
 	heat = 0.0
@@ -54,6 +60,7 @@ func heat_level() -> int:
 	return 0
 
 func _process(delta: float) -> void:
+	_bust_grace = max(_bust_grace - delta, 0.0)
 	_since_crime += delta
 	if heat > 0.0 and _since_crime > HEAT_DECAY_DELAY:
 		heat = max(heat - HEAT_DECAY_PER_SEC * delta, 0.0)
