@@ -21,7 +21,7 @@ const FACADE_COLORS := [
 ]
 
 @onready var _city: Node3D = $City
-@onready var _hud: Label = $UI/HUD
+@onready var _loading_label: Label = $UI/HUD  # status text while the map loads
 @onready var _player: CharacterBody3D = $Player
 
 var _lat0 := (BBOX.south + BBOX.north) * 0.5
@@ -59,7 +59,7 @@ func _ready() -> void:
 	add_child(hud)
 	var text := _load_local()
 	if text.is_empty():
-		_hud.text = "Downloading Lower East Side map data from OpenStreetMap..."
+		_loading_label.text = "Downloading Lower East Side map data from OpenStreetMap..."
 		_download()
 	else:
 		build_city(text)
@@ -86,7 +86,7 @@ func _download() -> void:
 	var err := req.request(OVERPASS_URL, ["Content-Type: application/x-www-form-urlencoded"],
 		HTTPClient.METHOD_POST, "data=" + q.uri_encode())
 	if err != OK:
-		_hud.text = "Could not start the map download (error %d)." % err
+		_loading_label.text = "Could not start the map download (error %d)." % err
 
 func _on_downloaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
@@ -104,13 +104,13 @@ func _on_downloaded(result: int, code: int, _headers: PackedStringArray, body: P
 var _can_retry := false
 
 func _download_failed(why: String) -> void:
-	_hud.text = "Map download failed (%s). Check your connection and press R to try again." % why
+	_loading_label.text = "Map download failed (%s). Check your connection and press R to try again." % why
 	_can_retry = true
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _can_retry and event.pressed and not event.echo and event.keycode == KEY_R:
 		_can_retry = false
-		_hud.text = "Downloading Lower East Side map data from OpenStreetMap..."
+		_loading_label.text = "Downloading Lower East Side map data from OpenStreetMap..."
 		_download()
 
 func to_local_xz(lat: float, lon: float) -> Vector2:
@@ -120,7 +120,7 @@ func to_local_xz(lat: float, lon: float) -> Vector2:
 func build_city(text: String) -> void:
 	var data = JSON.parse_string(text)
 	if typeof(data) != TYPE_DICTIONARY or not data.has("elements"):
-		_hud.text = "Map data was not valid OSM JSON."
+		_loading_label.text = "Map data was not valid OSM JSON."
 		return
 
 	var bst := SurfaceTool.new()
@@ -179,7 +179,7 @@ func build_city(text: String) -> void:
 	_add_mesh(rst.commit(), Art.street_material(true), false, "Roads")
 	_place_player(spawn_candidates)
 
-	_hud.visible = false
+	_loading_label.visible = false
 	hud.set_info("Lower East Side, NYC. Goal: own a business and bank $%d.\nWASD move, Shift sprint, Space jump, E use, mouse look, Esc frees mouse\nMap data (c) OpenStreetMap contributors. Character: GDQuest Open 3D Mannequin (CC-BY 4.0)" % GameState.GOAL_CASH)
 	_spawn_gameplay.call_deferred()
 	print("CITY_BUILT buildings=%d roads=%d skipped=%d" % [stats.buildings, stats.roads, stats.skipped])
@@ -366,14 +366,6 @@ func _add_ground() -> void:
 	cs.position.y = -0.5
 	body.add_child(cs)
 	_city.add_child(body)
-
-func _material(vertex_color: bool) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = vertex_color
-	m.vertex_color_is_srgb = true
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.roughness = 0.9
-	return m
 
 func _add_mesh(mesh: ArrayMesh, mat: Material, collide: bool, node_name: String) -> void:
 	if mesh == null or mesh.get_surface_count() == 0:
@@ -597,8 +589,9 @@ func _add_signs() -> void:
 		# Corner: back from the street end a little, out to the sidewalk.
 		var perp := Vector2(-sp.dir.y, sp.dir.x)
 		# The plate turns to face the camera, so it needs open air all round at plate height.
-		var cw := 0.24 if Art.display_font() else 0.36
-		var half_plate := (key.length() * cw + 0.4) * 0.5 + 0.35
+		var plate_text := key.to_upper().replace(" STREET", " ST").replace(" AVENUE", " AV")
+		var plate_w := plate_text.length() * (0.24 if Art.display_font() else 0.36) + 0.4
+		var half_plate := plate_w * 0.5 + 0.35
 		var spot = null
 		for sgn in [1.0, -1.0]:
 			var cand: Vector2 = sp.p - sp.dir * (sp.w * 0.5 + 2.0) + perp * sgn * (sp.w * 0.5 + 1.2)
@@ -626,16 +619,16 @@ func _add_signs() -> void:
 		pole.position = Vector3(spot.x, (3.6 + lift) * 0.5, spot.y)
 		_city.add_child(pole)
 		var l := Label3D.new()
-		l.text = key.to_upper().replace(" STREET", " ST").replace(" AVENUE", " AV")
-		l.font_size = 64
-		l.pixel_size = 0.01
+		l.text = plate_text
+		l.font_size = 72
+		l.pixel_size = 0.009
 		l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		l.outline_size = 0
 		l.modulate = Color(1, 1, 1)
 		l.position = Vector3(spot.x, 3.75 + lift, spot.y)
 		var bg := MeshInstance3D.new()
 		var q := QuadMesh.new()
-		q.size = Vector2(l.text.length() * (0.24 if Art.display_font() else 0.36) + 0.4, 0.75)
+		q.size = Vector2(plate_w, 0.75)
 		var bm := StandardMaterial3D.new()
 		bm.albedo_color = Color(0.05, 0.4, 0.22)
 		bm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
@@ -650,9 +643,6 @@ func _add_signs() -> void:
 		var df := Art.display_font()
 		if df:
 			l.font = df
-		l.font_size = 72
-		l.pixel_size = 0.009
-		l.offset = Vector2(0, 0)
 		_city.add_child(l)
 		done[key] = done.get(key, []) + [sp.p]
 		count += 1
@@ -981,8 +971,6 @@ func _add_shop_signs() -> void:
 	holder.name = "ShopSigns"
 	_city.add_child(holder)
 	var avoid: Array = []
-	for n in get_tree().get_nodes_in_group("interactables"):
-		avoid.append(Vector2(n.global_position.x, n.global_position.z))
 	for n in _city.get_children():
 		if n is Interactable:
 			avoid.append(Vector2(n.global_position.x, n.global_position.z))
