@@ -46,6 +46,7 @@ const CardTable := preload("res://scripts/card_table.gd")
 const Business := preload("res://scripts/business.gd")
 const Cop := preload("res://scripts/cop.gd")
 const HUD := preload("res://scripts/hud.gd")
+const MapData := preload("res://scripts/map_data.gd")
 const TrafficCar := preload("res://scripts/traffic_car.gd")
 
 func _ready() -> void:
@@ -64,8 +65,15 @@ func _ready() -> void:
 
 func _load_local() -> String:
 	for path in [BUNDLED_PATH, CACHE_PATH]:
-		if FileAccess.file_exists(path):
-			return FileAccess.get_file_as_string(path)
+		if not FileAccess.file_exists(path):
+			continue
+		var text := FileAccess.get_file_as_string(path)
+		var why := MapData.problem(text)
+		if why == "":
+			return text
+		push_warning("Ignoring map data in %s: %s" % [path, why])
+		if path == CACHE_PATH:
+			DirAccess.remove_absolute(CACHE_PATH)  # a bad cache must not block a fresh download
 	return ""
 
 func _download() -> void:
@@ -81,14 +89,28 @@ func _download() -> void:
 
 func _on_downloaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		_hud.text = "Map download failed (result %d, HTTP %d). Check your connection and restart." % [result, code]
+		_download_failed("result %d, HTTP %d" % [result, code])
 		return
 	var text := body.get_string_from_utf8()
-	var f := FileAccess.open(CACHE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(text)
-		f.close()
+	var why := MapData.problem(text)
+	if why != "":
+		_download_failed(why)
+		return
+	# Cache only data that passed the check, so one bad download can't stick.
+	MapData.save_atomic(CACHE_PATH, text)
 	build_city(text)
+
+var _can_retry := false
+
+func _download_failed(why: String) -> void:
+	_hud.text = "Map download failed (%s). Check your connection and press R to try again." % why
+	_can_retry = true
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if _can_retry and event.pressed and not event.echo and event.keycode == KEY_R:
+		_can_retry = false
+		_hud.text = "Downloading Lower East Side map data from OpenStreetMap..."
+		_download()
 
 func to_local_xz(lat: float, lon: float) -> Vector2:
 	# x = east, y here = z in 3D (south is +z, so north is "forward" -z).
