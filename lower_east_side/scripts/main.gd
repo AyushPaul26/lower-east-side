@@ -778,6 +778,26 @@ func _physics_process(delta: float) -> void:
 		_cop_t = 0.0
 		_process_cops()
 
+var _failures: Array[String] = []
+
+func _check(ok: bool, what: String) -> void:
+	# Autotest assertion: logged either way, counted when it fails.
+	print("AUTOTEST %s %s" % ["PASS" if ok else "FAIL", what])
+	if not ok:
+		_failures.append(what)
+		push_error("AUTOTEST FAIL " + what)
+
+func _calm_down() -> void:
+	GameState.heat = 0.0
+	GameState.heat_changed.emit(0.0)
+	for cop in get_tree().get_nodes_in_group("cops"):
+		cop.queue_free()
+
+func _finish_autotest() -> void:
+	print("AUTOTEST %s: %d failure(s)" % ["FAILED" if _failures.size() > 0 else "PASSED", _failures.size()])
+	if not Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--screenshot=")):
+		get_tree().quit(1 if _failures.size() > 0 else 0)
+
 func _autotest() -> void:
 	var p := _player
 	var log := func(msg): print("AUTOTEST ", msg, " | cash=", GameState.cash, " heat=", snappedf(GameState.heat, 0.1))
@@ -786,31 +806,42 @@ func _autotest() -> void:
 	var t0 := tcars.map(func(c): return c.global_position)
 	var turns0 := tcars.map(func(c): return c.path)
 	for key in ["bodega", "cards", "fence"]:
+		_check(_placed.has(key), "%s was placed" % key)
+		if not _placed.has(key):
+			_finish_autotest()
+			return
 		var n: Node3D = _placed[key]
 		var xz := Vector2(n.global_position.x, n.global_position.z)
 		log.call("placement %s open=%s free_dirs_1m=%d on_road=%s" % [key, _is_open(xz), _clearance(xz, 1.0), _on_road(xz, 0.0)])
+		_check(_is_open(xz) and not _on_road(xz, 0.0), "%s sits on open sidewalk" % key)
+	_check(_placed.cars.size() >= 3, "at least 3 parked cars (got %d)" % _placed.cars.size())
 	for car in _placed.cars.slice(0, 3):
 		p.global_position = car.global_position + Vector3(0, 0.5, 0)
 		await get_tree().create_timer(0.3).timeout
+		var heat_before := GameState.heat
 		car.use(p)
 		log.call("car -> carrying '%s'" % p.carrying)
+		_check(p.carrying != "", "breaking into a car gives an item")
+		_check(GameState.heat > heat_before, "breaking into a car raises heat")
 		p.global_position = _placed.fence.global_position + Vector3(0, 0.5, 0)
 		await get_tree().create_timer(0.3).timeout
 		log.call("fence prompt: " + _placed.fence.prompt(p))
+		var cash_before := GameState.cash
 		_placed.fence.use(p)
 		log.call("sold")
-	GameState.heat = 0.0
-	GameState.heat_changed.emit(0.0)
-	for cop in get_tree().get_nodes_in_group("cops"):
-		cop.queue_free()
+		_check(p.carrying == "" and GameState.cash > cash_before, "the fence buys the item")
+	_calm_down()
 	p.global_position = _placed.cards.global_position + Vector3(0, 0.5, 0)
 	await get_tree().create_timer(0.3).timeout
+	var cash_cards := GameState.cash
 	_placed.cards.use(p)
 	hud._t = 0.0
 	hud.resolve_timing()
 	log.call("card game (timing at start, should miss)")
+	_check(GameState.cash == cash_cards and not p.frozen, "a missed card game pays nothing and frees the player")
 	await get_tree().create_timer(3.2).timeout
 	GameState.heat = 0.0
+	cash_cards = GameState.cash
 	_placed.cards.use(p)
 	# Force the needle into the zone.
 	var target_x: float = hud._zone.position.x + hud._perfect.position.x + 6
@@ -823,21 +854,31 @@ func _autotest() -> void:
 	hud._t = best_t
 	hud.resolve_timing()
 	log.call("card game (forced perfect)")
+	_check(GameState.cash == cash_cards + 90, "a perfect card game pays $90")
 	GameState.add_heat(60)
 	await get_tree().create_timer(1.5).timeout
 	log.call("heat level %d, cops %d" % [GameState.heat_level(), get_tree().get_nodes_in_group("cops").size()])
 	await get_tree().create_timer(2.5).timeout
 	log.call("after 2.5s, cops %d" % get_tree().get_nodes_in_group("cops").size())
+	_check(get_tree().get_nodes_in_group("cops").size() > 0, "cops come when heat is above 50")
+	# Clear the chase first, so a bust can't change the cash checks below.
+	_calm_down()
 	GameState.add_cash(600 - GameState.cash if GameState.cash < 600 else 0)
 	p.global_position = _placed.bodega.global_position + Vector3(0, 0.5, 0)
 	await get_tree().create_timer(0.3).timeout
 	log.call("bodega prompt: " + _placed.bodega.prompt(p))
+	var cash_buy := GameState.cash
 	_placed.bodega.use(p)
 	log.call("bought bodega, owned=%s" % _placed.bodega.owned)
+	_check(_placed.bodega.owned and GameState.cash == cash_buy - _placed.bodega.price, "buying the bodega costs its price")
 	await get_tree().create_timer(11.0).timeout
 	log.call("bodega register $%d" % _placed.bodega.register)
+	_check(_placed.bodega.register > 0, "the bodega register fills over time")
+	var cash_collect := GameState.cash
+	var takings: int = _placed.bodega.register
 	_placed.bodega.use(p)
 	log.call("collected")
+	_check(GameState.cash == cash_collect + takings and _placed.bodega.register == 0, "collecting moves the register into cash")
 	var moved := []
 	var changed := 0
 	for i in tcars.size():
@@ -845,10 +886,11 @@ func _autotest() -> void:
 		if tcars[i].path != turns0[i]:
 			changed += 1
 	log.call("traffic moved %s, %d cars took another street" % [str(moved), changed])
+	_check(tcars.is_empty() or moved.any(func(d): return d > 5.0), "traffic drives")
 	GameState.add_cash(GameState.GOAL_CASH)
 	log.call("goal_done=%s" % GameState.goal_done)
-	if not Array(OS.get_cmdline_user_args()).any(func(a): return a.begins_with("--screenshot=")):
-		get_tree().quit()
+	_check(GameState.goal_done, "owning a business with $%d reaches the goal" % GameState.GOAL_CASH)
+	_finish_autotest()
 
 # Debug helper: `godot --path . -- --screenshot=out.png` saves a frame and quits.
 var _shot_frames := 0

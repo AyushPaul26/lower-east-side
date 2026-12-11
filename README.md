@@ -17,7 +17,14 @@ Open `lower_east_side/project.godot` in Godot 4.5 or later (Forward+ renderer) a
 
 Controls: WASD to move, Shift to sprint, Space to jump, E to use, mouse to look, Esc to free the mouse.
 
-`godot --path lower_east_side -- --autotest` runs a scripted pass through the whole loop and prints the results.
+## Tests
+
+Both commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request.
+
+- `godot --headless --path lower_east_side --script res://tests/run_tests.gd`: unit tests for the cash, heat, bust and goal rules, map data checks and the card-game timing.
+- `godot --headless --path lower_east_side -- --autotest`: a scripted pass through the whole loop (steal, sell, card game, cops, bodega, goal) that checks each step.
+
+On a fresh clone, run `godot --headless --path lower_east_side --import` once first, or open the project in the editor.
 
 ## Status
 

@@ -1,0 +1,140 @@
+extends SceneTree
+## Headless unit tests for the game rules. Run from the repo root:
+##   godot --headless --path lower_east_side --script res://tests/run_tests.gd
+## Exits 1 if any check fails.
+
+const GameStateScript := preload("res://scripts/game_state.gd")
+const MapData := preload("res://scripts/map_data.gd")
+
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing"]
+
+var _failed := 0
+var _passed := 0
+var _finished: Array[String] = []
+
+func _initialize() -> void:
+	# Runs once the autoloads exist (hud.gd refers to the GameState autoload).
+	_test_cash()
+	_test_goal()
+	_test_bust()
+	_test_heat()
+	_test_map_data()
+	_test_card_timing()
+	# A script error aborts a test function without failing a check; catch that here.
+	for g in GROUPS:
+		_check(g in _finished, "test group '%s' ran to the end" % g)
+	print("TESTS %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _check(ok: bool, what: String) -> void:
+	if ok:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + what)
+
+func _state() -> Node:
+	return GameStateScript.new()
+
+func _test_cash() -> void:
+	var gs := _state()
+	gs.add_cash(100)
+	gs.add_cash(-250)
+	_check(gs.cash == 0, "add_cash clamps at 0")
+	gs.add_cash(50)
+	_check(gs.spend(30) and gs.cash == 20, "spend takes money when there is enough")
+	_check(not gs.spend(30) and gs.cash == 20, "spend refuses when there is not enough")
+	gs.free()
+	_finished.append("cash")
+
+func _test_goal() -> void:
+	var gs := _state()
+	var fired := [0]
+	gs.goal_reached.connect(func(): fired[0] += 1)
+	gs.add_cash(gs.GOAL_CASH)
+	_check(fired[0] == 0, "goal needs a business as well as cash")
+	gs.owned["BODEGA"] = true
+	gs.add_cash(1)
+	gs.add_cash(1)
+	_check(fired[0] == 1 and gs.goal_done, "goal fires once when cash and a business are both there")
+	gs.free()
+	_finished.append("goal")
+
+func _test_bust() -> void:
+	var gs := _state()
+	gs.cash = 1001
+	gs.heat = 80.0
+	gs.bust()
+	_check(gs.cash == 501 and gs.heat == 0.0, "bust takes half the cash (rounded down) and clears heat")
+	gs.bust()
+	_check(gs.cash == 501, "a second bust in the grace period does nothing (#1)")
+	gs._process(gs.BUST_GRACE + 0.1)
+	gs.bust()
+	_check(gs.cash == 251, "a bust after the grace period counts")
+	gs.free()
+	_finished.append("bust")
+
+func _test_heat() -> void:
+	var gs := _state()
+	var levels := {24.9: 0, 25.0: 1, 49.9: 1, 50.0: 2, 74.9: 2, 75.0: 3, 100.0: 3}
+	for h in levels:
+		gs.heat = h
+		_check(gs.heat_level() == levels[h], "heat %.1f is level %d" % [h, levels[h]])
+	gs.heat = 0.0
+	gs.add_heat(30.0)
+	gs._process(gs.HEAT_DECAY_DELAY - 1.0)
+	_check(gs.heat == 30.0, "heat holds during the decay delay")
+	gs._process(2.0)
+	_check(gs.heat < 30.0, "heat decays after the delay")
+	gs._process(1000.0)
+	_check(gs.heat == 0.0, "heat never goes below 0")
+	gs.add_heat(500.0)
+	_check(gs.heat == 100.0, "heat is capped at 100")
+	gs.free()
+	_finished.append("heat")
+
+func _test_map_data() -> void:
+	var bundled := FileAccess.get_file_as_string("res://data/les.json")
+	_check(MapData.problem(bundled) == "", "the bundled map is valid")
+	_check(MapData.problem("") != "", "an empty download is rejected")
+	_check(MapData.problem("<html>wifi login</html>") != "", "an HTML page is rejected (#2)")
+	_check(MapData.problem('{"elements": []}') != "", "a download with no features is rejected")
+	_check(MapData.problem('{"elements": [{"type": "way"}], "remark": "runtime error: Query timed out"}') != "",
+		"an Overpass timeout remark is rejected (#2)")
+	var path := "user://_test_cache.json"
+	_check(MapData.save_atomic(path, "one") and MapData.save_atomic(path, "two"), "atomic save overwrites")
+	_check(FileAccess.get_file_as_string(path) == "two" and not FileAccess.file_exists(path + ".tmp"),
+		"atomic save leaves only the final file")
+	DirAccess.remove_absolute(path)
+	_finished.append("map_data")
+
+func _test_card_timing() -> void:
+	var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+	hud._build_timing()  # builds the bar without needing the scene tree
+	hud._zone.position.x = 200.0
+	var result := []
+	var cb := func(hit: bool, perfect: bool): result.assign([hit, perfect])
+	var cases := [
+		[0.0, false, false, "needle at the start misses"],
+		[_t_for(hud, 200.0 + 40.0), true, true, "needle on the yellow band is perfect"],
+		[_t_for(hud, 200.0 + 10.0), true, false, "needle in the green zone hits"],
+		[_t_for(hud, 200.0 + 120.0), false, false, "needle past the zone misses"],
+	]
+	for c in cases:
+		hud._timing_cb = cb
+		hud._timing = true
+		hud._speed = 1.4
+		hud._t = c[0]
+		hud.resolve_timing()
+		_check(result == [c[1], c[2]], c[3])
+	hud.free()
+	_finished.append("card_timing")
+
+func _t_for(hud, x: float) -> float:
+	# First time at which the needle (speed 1.4) reaches x.
+	hud._speed = 1.4
+	for i in 4000:
+		hud._t = i * 0.0005
+		if hud.needle_x() >= x:
+			return hud._t
+	return 0.0
