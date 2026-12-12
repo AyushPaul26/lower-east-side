@@ -5,6 +5,7 @@ extends SceneTree
 
 const GameStateScript := preload("res://scripts/game_state.gd")
 const MapData := preload("res://scripts/map_data.gd")
+const RoadGrid := preload("res://scripts/road_grid.gd")
 
 const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad"]
 
@@ -144,34 +145,33 @@ func _t_for(hud, x: float) -> float:
 
 func _test_road_grid() -> void:
 	# The spatial grid (#3) must give exactly the same answers as scanning every segment.
-	var main: Node3D = load("res://scripts/main.gd").new()
+	var roads = RoadGrid.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 12345
 	for i in 300:
 		var a := Vector2(rng.randf_range(-200, 200), rng.randf_range(-200, 200))
 		var b := a + Vector2.RIGHT.rotated(rng.randf() * TAU) * rng.randf_range(0.5, 60.0)
-		main.road_segs.append([a, b, rng.randf_range(1.0, 8.0)])
-	main._build_road_grid()
+		roads.segs.append([a, b, rng.randf_range(1.0, 8.0)])
+	roads.build()
 	var mismatches := 0
 	for i in 3000:
 		var p := Vector2(rng.randf_range(-230, 230), rng.randf_range(-230, 230))
 		var m: float = [0.0, 0.4, 0.5, 0.6, 2.0, 3.0][i % 6]
 		var brute := false
-		for r in main.road_segs:
+		for r in roads.segs:
 			if Geometry2D.get_closest_point_to_segment(p, r[0], r[1]).distance_to(p) < r[2] + m:
 				brute = true
 				break
-		if main._on_road(p, m) != brute:
+		if roads.on_road(p, m) != brute:
 			mismatches += 1
-	_check(mismatches == 0, "_on_road with the grid matches a full scan (%d mismatches)" % mismatches)
+	_check(mismatches == 0, "on_road with the grid matches a full scan (%d mismatches)" % mismatches)
 	var rects: Array[Rect2] = []
 	for i in 300:
 		rects.append(Rect2(Vector2(rng.randf_range(-230, 230), rng.randf_range(-230, 230)), Vector2(rng.randf_range(2, 40), rng.randf_range(2, 40))))
-	var with_grid := rects.map(func(r): return main._street_crosses(r))
-	main._road_grid.clear()  # no grid: _street_crosses scans every segment
-	var full_scan := rects.map(func(r): return main._street_crosses(r))
-	_check(with_grid == full_scan, "_street_crosses with the grid matches a full scan")
-	main.free()
+	var with_grid := rects.map(func(r): return roads.street_crosses(r))
+	roads.drop_grid()  # no grid: street_crosses scans every segment
+	var full_scan := rects.map(func(r): return roads.street_crosses(r))
+	_check(with_grid == full_scan, "street_crosses with the grid matches a full scan")
 	_finished.append("road_grid")
 
 func _test_glitches() -> void:
