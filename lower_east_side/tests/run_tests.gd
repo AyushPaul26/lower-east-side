@@ -287,6 +287,17 @@ func _test_settings() -> void:
 	_check(Settings.get_value("mouse_sensitivity") == Settings.DEFAULTS.mouse_sensitivity and Settings.get_value("invert_y") == false,
 		"wrong-typed settings fall back to the defaults")
 	_check(Settings.get_value("volume") == 0.0 and AudioServer.is_bus_mute(0), "volume 0 (written as an int) mutes the master bus")
+	# #24: fullscreen is remembered, and only switches the window when it has to.
+	_check(Settings.get_value("fullscreen") == false, "fullscreen is off by default")
+	Settings.set_value("fullscreen", true)
+	Settings._values = {}
+	_check(Settings.get_value("fullscreen") == true, "the fullscreen choice is read back after a restart")
+	_check(Settings.window_mode_for(true, DisplayServer.WINDOW_MODE_WINDOWED) == DisplayServer.WINDOW_MODE_FULLSCREEN
+		and Settings.window_mode_for(false, DisplayServer.WINDOW_MODE_FULLSCREEN) == DisplayServer.WINDOW_MODE_WINDOWED,
+		"turning fullscreen on or off switches the window mode")
+	_check(Settings.window_mode_for(false, DisplayServer.WINDOW_MODE_MAXIMIZED) == -1
+		and Settings.window_mode_for(true, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN) == -1,
+		"a maximized or already fullscreen window is left alone")
 	DirAccess.remove_absolute(Settings.path)
 	Settings.path = real_path
 	Settings.load_file()

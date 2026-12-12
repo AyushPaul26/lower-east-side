@@ -9,6 +9,7 @@ const DEFAULTS := {
 	"invert_y": false,
 	"volume": 1.0,
 	"card_assist": false,  # slower needle and wider zone in the card game
+	"fullscreen": false,
 }
 
 static var path := PATH  # tests point this at a scratch file
@@ -83,8 +84,20 @@ static func _write(cf: ConfigFile) -> void:
 	if not ok:
 		push_warning("Could not save settings to %s" % path)
 
-## Pushes the settings that are not read on demand (volume) into the engine.
+## Pushes the settings that are not read on demand (volume, fullscreen) into the engine.
 static func apply() -> void:
 	var v: float = clampf(_values.get("volume", 1.0), 0.0, 1.0)
 	AudioServer.set_bus_mute(0, v <= 0.001)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.001)))
+	if DisplayServer.get_name() != "headless":
+		var mode := window_mode_for(_values.get("fullscreen", false), DisplayServer.window_get_mode())
+		if mode >= 0:
+			DisplayServer.window_set_mode(mode)
+
+## The window mode to switch to for the fullscreen setting, or -1 to leave it alone
+## (so a maximized window stays maximized when another setting changes).
+static func window_mode_for(fullscreen: bool, current: int) -> int:
+	var is_full := current in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	if fullscreen == is_full:
+		return -1
+	return DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED

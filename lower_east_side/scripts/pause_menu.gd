@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Esc (or Start on a controller) pauses the game and shows this panel:
-## resume, mouse sensitivity, invert Y, volume, card game assist, new run, quit. Settings save as
+## resume, mouse sensitivity, invert Y, volume, card game assist, fullscreen, new run, quit. Settings save as
 ## they change; Quit saves the run first (main.gd listens for the close request).
 
 const Settings := preload("res://scripts/settings.gd")
@@ -9,6 +9,7 @@ var panel: PanelContainer
 var pause_on_focus_loss := DisplayServer.get_name() != "headless"  # tests turn it on
 var _box: VBoxContainer
 var _resume: Button
+var _fullscreen: CheckBox
 var _new_run: Button
 
 func _ready() -> void:
@@ -52,6 +53,7 @@ func _build() -> void:
 	_add_check("Invert camera Y", "invert_y")
 	_add_slider("Volume", "volume", 0.0, 1.0, 0.05)
 	_add_check("Card game assist (slower card, wider zone)", "card_assist")
+	_fullscreen = _add_check("Fullscreen (F11)", "fullscreen")
 	_new_run = add_button("New run", _on_new_run)
 	add_button("Save and quit", _quit)
 
@@ -113,6 +115,10 @@ func _notification(what: int) -> void:
 		open()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
+		_fullscreen.button_pressed = not _fullscreen.button_pressed  # its toggled signal saves it
+		get_viewport().set_input_as_handled()
+		return
 	var esc: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE
 	var start: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START
 	if not (esc or start):
