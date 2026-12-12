@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale"]
 
 var _failed := 0
 var _passed := 0
@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_results()
 	_test_card_assist()
 	_test_controls()
+	_test_ui_scale()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -547,3 +548,11 @@ func _test_controls() -> void:
 	hud.free()
 	car.free()
 	_finished.append("controls")
+
+func _test_ui_scale() -> void:
+	# #27: the UI grows with big windows and never shrinks below its 1600x900 layout.
+	var Main = load("res://scripts/main.gd")
+	_check(Main.ui_scale(Vector2i(1600, 900)) == 1.0 and Main.ui_scale(Vector2i(1280, 720)) == 1.0, "default and small windows keep the base UI size")
+	_check(is_equal_approx(Main.ui_scale(Vector2i(3840, 2160)), 2.4), "4K fullscreen scales the UI 2.4x")
+	_check(is_equal_approx(Main.ui_scale(Vector2i(3440, 1440)), 1.6), "an ultrawide window scales by its height")
+	_finished.append("ui_scale")

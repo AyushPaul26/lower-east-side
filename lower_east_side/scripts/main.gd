@@ -51,8 +51,11 @@ const Results := preload("res://scripts/results.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 const AUTOSAVE_SECS := 30.0
+const UI_BASE := Vector2(1600, 900)  # the window size the HUD and menus are laid out for
 
 func _ready() -> void:
+	get_window().size_changed.connect(_fit_ui)
+	_fit_ui()
 	var switches := DebugTools.read_switches()
 	_saving = not (switches.has("--autotest") or switches.has("--pose") or switches.has("--screenshot"))
 	if switches.has("--continue-check"):
@@ -85,6 +88,15 @@ func _ready() -> void:
 		_download()
 	else:
 		build_city(text)
+
+## How much to enlarge the 2D UI for a window: 1 up to the base size, then in step
+## with the window, so text keeps its share of a big or fullscreen window. Never
+## shrinks below the base layout, where small windows would make it unreadable.
+static func ui_scale(window_size: Vector2i) -> float:
+	return maxf(1.0, minf(window_size.x / UI_BASE.x, window_size.y / UI_BASE.y))
+
+func _fit_ui() -> void:
+	get_window().content_scale_factor = ui_scale(get_window().size)
 
 ## Continues the saved run if there is one, otherwise starts a new one. Either way
 ## the run's seed drives placement (through _rng only, so nothing else that draws
