@@ -98,8 +98,9 @@ The map ships with the repo, so the game runs offline. If `data/les.json` is mis
 | Jump | Space | A |
 | Use, steal, buy | E | X |
 | Pause, settings, quit | Esc | Start |
+| Fullscreen | F11 | |
 
-The run saves every 30 seconds and when you quit, and picks up where you left off next time. Esc > New run starts over.
+The run saves every 30 seconds and when you quit, and picks up where you left off next time. Esc > New run starts over. The game also pauses when its window loses focus.
 
 <a id="how-it-works"></a>
 
@@ -121,6 +122,13 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`signs.gd`](lower_east_side/scripts/signs.gd) | Street-corner and shop signs |
 | [`cop_director.gd`](lower_east_side/scripts/cop_director.gd) | Sends cops in, or away, as your heat changes |
 | [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts and the goal |
+| [`player.gd`](lower_east_side/scripts/player.gd) | Movement, camera and controller bindings |
+| [`hud.gd`](lower_east_side/scripts/hud.gd) | Cash, heat, prompts and the card game's timing bar |
+| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence or the bodega |
+| [`pause_menu.gd`](lower_east_side/scripts/pause_menu.gd) | Pause menu and settings |
+| [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings and the best time, kept in `settings.cfg` |
+| [`save_game.gd`](lower_east_side/scripts/save_game.gd) | Saving and continuing a run |
+| [`results.gd`](lower_east_side/scripts/results.gd) | The results screen after the goal |
 | [`debug_tools.gd`](lower_east_side/scripts/debug_tools.gd) | The autotest and screenshot poses (debug builds only) |
 
 To play a different part of the city, change `BBOX` at the top of `city_builder.gd`, then delete `data/les.json` and the cached copy (in Godot: Project > Open User Data Folder > `les_cache.json`).
@@ -129,14 +137,17 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 
 ## Tests
 
-Both commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request.
+These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
 
 ```sh
-# Unit tests: cash, heat, busts, the goal, map data checks, card timing, cop spawns
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns, settings, pause, saves, waypoint, results
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
 # Plays the whole loop (steal, sell, cards, cops, bodega, goal) and checks every step
 godot --headless --path lower_east_side -- --autotest
+
+# Buys the bodega, saves, restarts from the save and checks the run comes back the same
+godot --headless --path lower_east_side -- --continue-check
 ```
 
 On a fresh clone, run `godot --headless --path lower_east_side --import` once first, or open the project in the editor.
@@ -154,6 +165,10 @@ There are more debug switches, such as screenshot poses, in [`lower_east_side/RE
 - [x] Heat, cops on foot and busts
 - [x] Traffic on the real street network
 - [x] Controller support
+- [x] Pause menu and settings
+- [x] Save and continue a run
+- [x] A waypoint to the fence and the bodega
+- [x] Results screen and new run
 - [ ] Street dice
 - [ ] More businesses to own
 
@@ -161,7 +176,7 @@ There are more debug switches, such as screenshot poses, in [`lower_east_side/RE
 
 ## Contributing
 
-Pull requests are welcome. Issues labelled [good first issue](https://github.com/TMHSDigital/lower-east-side/issues?q=is%3Aopen+label%3A%22good+first+issue%22) are small and come with the files to look at. Before you open a PR, run both test commands above. If you change gameplay, add a check to the autotest or a unit test that would catch it breaking.
+Pull requests are welcome. Issues labelled [good first issue](https://github.com/TMHSDigital/lower-east-side/issues?q=is%3Aopen+label%3A%22good+first+issue%22) are small and come with the files to look at. Before you open a PR, run the test commands above. If you change gameplay, add a check to the autotest or a unit test that would catch it breaking.
 
 <a id="license"></a>
 
