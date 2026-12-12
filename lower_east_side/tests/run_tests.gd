@@ -592,6 +592,21 @@ func _test_info() -> void:
 	menu.open()
 	_check(menu.about.visible and "OpenStreetMap" in menu.about.text and "Goal line" in menu.about.text, "the pause menu shows the goal, controls and credits")
 	menu.close()
+	# #31: pausing with Start, or switching device while paused, shows that device's controls.
+	var Controls = load("res://scripts/controls.gd")
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_W
+	Controls.note(key)
+	var start := InputEventJoypadButton.new()
+	start.button_index = JOY_BUTTON_START
+	start.pressed = true
+	menu._input(start)
+	_check(menu.visible and "Start pause" in menu.about.text and not ("WASD" in menu.about.text), "pausing with Start lists the controller controls")
+	_check("Start pause" in hud.info_label.text, "the HUD hints follow too, though the HUD is paused")
+	menu._input(key)
+	_check("WASD" in menu.about.text, "touching the keyboard while paused switches the menu back to keyboard controls")
+	menu.close()
 	menu.free()
 	hud.free()
 	_finished.append("info")

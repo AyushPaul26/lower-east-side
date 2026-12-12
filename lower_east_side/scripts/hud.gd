@@ -296,5 +296,9 @@ func _set_timing_text() -> void:
 ## Follows the device in use, so hints name the buttons the player is holding.
 func _input(event: InputEvent) -> void:
 	if Controls.note(event):
-		set_info(_info_text)
-		_set_timing_text()
+		device_changed()
+
+## Rewords the hints for the device now in use (the pause menu calls this while paused).
+func device_changed() -> void:
+	set_info(_info_text)
+	_set_timing_text()

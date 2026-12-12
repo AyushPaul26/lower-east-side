@@ -4,6 +4,7 @@ extends CanvasLayer
 ## they change; Quit saves the run first (main.gd listens for the close request).
 
 const Settings := preload("res://scripts/settings.gd")
+const Controls := preload("res://scripts/controls.gd")
 
 var panel: PanelContainer
 var pause_on_focus_loss := DisplayServer.get_name() != "headless"  # tests turn it on
@@ -137,12 +138,16 @@ func open() -> void:
 		return
 	visible = true
 	_new_run.text = "New run"
-	var hud = get_tree().get_first_node_in_group("hud")
-	about.text = hud.info_text() if hud else ""
-	about.visible = about.text != ""
+	_show_about()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_resume.grab_focus.call_deferred()
+
+## The goal, controls and credits, worded for the device in use.
+func _show_about() -> void:
+	var hud = get_tree().get_first_node_in_group("hud")
+	about.text = hud.info_text() if hud else ""
+	about.visible = about.text != ""
 
 func close() -> void:
 	if not visible:
@@ -159,6 +164,14 @@ func _notification(what: int) -> void:
 		open()
 
 func _input(event: InputEvent) -> void:
+	# The HUD follows the device, but it is paused while this menu is up and never
+	# sees the Start press that opens it, so note the device here too.
+	if Controls.note(event):
+		var hud = get_tree().get_first_node_in_group("hud")
+		if hud:
+			hud.device_changed()
+		if visible:
+			_show_about()
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F11:
 		_fullscreen.button_pressed = not _fullscreen.button_pressed  # its toggled signal saves it
 		get_viewport().set_input_as_handled()
