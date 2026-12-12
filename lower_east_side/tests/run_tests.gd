@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint"]
 
 var _failed := 0
 var _passed := 0
@@ -30,6 +30,7 @@ func _initialize() -> void:
 	_test_settings()
 	await _test_pause()
 	await _test_save()
+	_test_waypoint()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -353,3 +354,20 @@ func _test_save() -> void:
 	SaveGame.erase()
 	SaveGame.path = real_path
 	_finished.append("save")
+
+func _test_waypoint() -> void:
+	# #7: the arrow points to the fence with goods, to the bodega when it is worth a trip.
+	var Waypoint = load("res://scripts/waypoint.gd")  # refers to GameState, so load after the autoloads
+	_check(Waypoint.choose("phone", 0, false, 600, 0) == "fence", "carrying goods points to the fence")
+	_check(Waypoint.choose("phone", 5000, true, 600, 400) == "fence", "goods come first, even with a full register")
+	_check(Waypoint.choose("", 100, false, 600, 0) == "", "no goods and no money: no waypoint")
+	_check(Waypoint.choose("", 600, false, 600, 0) == "bodega", "enough cash points to the bodega for sale")
+	_check(Waypoint.choose("", 5000, true, 600, 50) == "", "a nearly empty register is not worth a trip")
+	_check(Waypoint.choose("", 0, true, 600, Waypoint.COLLECT_AT) == "bodega", "a register worth collecting points to the bodega")
+	var cam := Transform3D.IDENTITY  # looking down -Z
+	_check(is_zero_approx(Waypoint.bearing(cam, Vector3(0, 0, -10))), "a target straight ahead has bearing 0")
+	_check(is_equal_approx(Waypoint.bearing(cam, Vector3(10, 0, 0)), PI / 2), "a target to the right has bearing +90 degrees")
+	_check(is_equal_approx(absf(Waypoint.bearing(cam, Vector3(0, 0, 10))), PI), "a target behind has bearing 180 degrees")
+	var turned := Transform3D(Basis(Vector3.UP, PI / 2), Vector3.ZERO)  # now looking down -X
+	_check(is_zero_approx(Waypoint.bearing(turned, Vector3(-10, 0, 0))), "bearing follows the camera's turn")
+	_finished.append("waypoint")

@@ -44,6 +44,7 @@ const Signs := preload("res://scripts/signs.gd")
 const CopDirector := preload("res://scripts/cop_director.gd")
 const DebugTools := preload("res://scripts/debug_tools.gd")
 const PauseMenu := preload("res://scripts/pause_menu.gd")
+const Waypoint := preload("res://scripts/waypoint.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 const AUTOSAVE_SECS := 30.0
@@ -267,6 +268,10 @@ func _spawn_gameplay() -> void:
 	randomize()  # the seed only fixes placement; loot and card speeds stay random
 	print("GAMEPLAY_SPAWNED bodega=%s cards=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("cards"), placed.has("fence"), cars.size()])
 	_placed = placed
+	var waypoint := Waypoint.new()
+	waypoint.player = _player
+	waypoint.places = placed
+	hud.add_child(waypoint)
 	var shop_signs := Signs.add_shop_signs(_city, _builder.roads, _builder.shop_edges)
 	if _debug_tools:
 		_debug_tools.probe_sign(shop_signs)

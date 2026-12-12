@@ -139,6 +139,8 @@ func _autotest() -> void:
 		p.global_position = _placed.fence.global_position + Vector3(0, 0.5, 0)
 		await get_tree().create_timer(0.3).timeout
 		log.call("fence prompt: " + _placed.fence.prompt(p))
+		var wp := get_tree().get_first_node_in_group("waypoint")
+		_check(wp != null and wp.target == "fence", "the waypoint points to the fence while carrying goods")
 		var cash_before := GameState.cash
 		_placed.fence.use(p)
 		log.call("sold")
