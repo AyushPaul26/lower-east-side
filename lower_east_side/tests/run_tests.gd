@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit"]
 
 var _failed := 0
 var _passed := 0
@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_test_card_assist()
 	_test_controls()
 	_test_ui_scale()
+	_test_hud_fit()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -556,3 +557,19 @@ func _test_ui_scale() -> void:
 	_check(is_equal_approx(Main.ui_scale(Vector2i(3840, 2160)), 2.4), "4K fullscreen scales the UI 2.4x")
 	_check(is_equal_approx(Main.ui_scale(Vector2i(3440, 1440)), 1.6), "an ultrawide window scales by its height")
 	_finished.append("ui_scale")
+
+func _test_hud_fit() -> void:
+	# #28: the card game hint fits its bar for both keyboard and controller wording,
+	# and the heat bar sits below the cash figure.
+	var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+	var font: Font = load("res://scripts/art.gd").font()
+	var widest := 0.0
+	for k in ["E", "X"]:
+		widest = maxf(widest, font.get_string_size(hud.TIMING_TEXT % k, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x)
+	_check(widest <= 500.0, "the card game hint fits the 500 px bar (%.0f px)" % widest)
+	var display: Font = load("res://scripts/art.gd").display_font()
+	var cash_bottom := 16.0 + display.get_ascent(56)  # digits sit on the baseline
+	root.add_child(hud)
+	_check(hud.heat_bar.offset_top >= cash_bottom + 2.0, "the heat bar starts below the cash digits (bar %d, digits end %.0f)" % [hud.heat_bar.offset_top, cash_bottom])
+	hud.free()
+	_finished.append("hud_fit")

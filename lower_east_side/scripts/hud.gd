@@ -7,6 +7,7 @@ const ZONE_WIDTH := 80.0
 const PERFECT_WIDTH := 16.0
 const ASSIST_SPEED := 0.65  # card game assist: needle at 65% speed...
 const ASSIST_ZONE := 1.4  # ...and a zone 40% wider
+const TIMING_TEXT := "Press %s with the card in the zone. Between the ticks pays more."  # fits the 500 px bar
 
 var cash_label: Label
 var heat_bar: ProgressBar
@@ -48,7 +49,7 @@ func _ready() -> void:
 	heat_bar = ProgressBar.new()
 	heat_bar.show_percentage = false
 	heat_bar.max_value = 100
-	_anchor(heat_bar, Control.PRESET_TOP_RIGHT, Vector2(-260, 72), Vector2(240, 14))
+	_anchor(heat_bar, Control.PRESET_TOP_RIGHT, Vector2(-260, 84), Vector2(240, 14))  # clear of the cash digits
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color(0.9, 0.25, 0.15)
 	heat_bar.add_theme_stylebox_override("fill", fill)
@@ -59,7 +60,7 @@ func _ready() -> void:
 	heat_bar.add_theme_stylebox_override("background", track)
 	add_child(heat_bar)
 	heat_label = _label(18, Color(1, 0.8, 0.7))
-	_anchor(heat_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 90), Vector2(240, 24))
+	_anchor(heat_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 102), Vector2(240, 24))
 	heat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 	prompt_label = _label(26, Color.WHITE)
@@ -279,7 +280,7 @@ func set_info(text: String) -> void:
 	info_label.text = text.replace("{controls}", Controls.hint())
 
 func _set_timing_text() -> void:
-	_timing_label.text = "Press %s when the card is in the zone. Between the ticks pays more." % Controls.use_key()
+	_timing_label.text = TIMING_TEXT % Controls.use_key()
 
 ## Follows the device in use, so hints name the buttons the player is holding.
 func _input(event: InputEvent) -> void:
