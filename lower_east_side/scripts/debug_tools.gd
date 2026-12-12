@@ -161,16 +161,14 @@ func _autotest() -> void:
 	log.call("card game (forced perfect)")
 	_check(GameState.cash == cash_cards + 90, "a perfect card game pays $90")
 	GameState.add_heat(60)
-	await get_tree().create_timer(1.5).timeout
-	log.call("heat level %d, cops %d" % [GameState.heat_level(), get_tree().get_nodes_in_group("cops").size()])
-	# Cop spawns sample random street points, so the first one can take a few
-	# director ticks; wait up to 10 s rather than a fixed time.
+	# #16: spawn points are filtered by distance, so the first director tick
+	# should bring a cop. Allow 1.5 s for the tick, but no longer.
 	var waited := 0.0
-	while get_tree().get_nodes_in_group("cops").is_empty() and waited < 10.0:
-		await get_tree().create_timer(0.5).timeout
-		waited += 0.5
-	log.call("after %.1fs, cops %d" % [waited, get_tree().get_nodes_in_group("cops").size()])
-	_check(get_tree().get_nodes_in_group("cops").size() > 0, "cops come when heat is above 50")
+	while get_tree().get_nodes_in_group("cops").is_empty() and waited < 1.5:
+		await get_tree().create_timer(0.1).timeout
+		waited += 0.1
+	log.call("after %.1fs, heat level %d, cops %d" % [waited, GameState.heat_level(), get_tree().get_nodes_in_group("cops").size()])
+	_check(get_tree().get_nodes_in_group("cops").size() > 0, "cops come within 1.5 s when heat is above 50")
 	# Clear the chase first, so a bust can't change the cash checks below.
 	_calm_down()
 	GameState.add_cash(600 - GameState.cash if GameState.cash < 600 else 0)
