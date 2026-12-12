@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Esc (or Start on a controller) pauses the game and shows this panel:
-## resume, mouse sensitivity, invert Y, volume, new run, quit. Settings save as
+## resume, mouse sensitivity, invert Y, volume, card game assist, new run, quit. Settings save as
 ## they change; Quit saves the run first (main.gd listens for the close request).
 
 const Settings := preload("res://scripts/settings.gd")
@@ -50,6 +50,7 @@ func _build() -> void:
 	_add_slider("Mouse sensitivity", "mouse_sensitivity", 0.0008, 0.008, 0.0002)
 	_add_check("Invert camera Y", "invert_y")
 	_add_slider("Volume", "volume", 0.0, 1.0, 0.05)
+	_add_check("Card game assist (slower card, wider zone)", "card_assist")
 	_new_run = add_button("New run", _on_new_run)
 	add_button("Save and quit", _quit)
 

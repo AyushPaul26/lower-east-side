@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist"]
 
 var _failed := 0
 var _passed := 0
@@ -32,6 +32,7 @@ func _initialize() -> void:
 	await _test_save()
 	_test_waypoint()
 	_test_results()
+	_test_card_assist()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -415,3 +416,42 @@ func _test_results() -> void:
 	DirAccess.remove_absolute(Settings.path)
 	Settings.path = real_path
 	_finished.append("results")
+
+func _test_card_assist() -> void:
+	# #15: assist makes the needle at least 30% slower and the zone at least 30% wider,
+	# and the perfect band is marked by shape, not only by colour.
+	var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+	hud._build_timing()
+	var max_plain := 0.0
+	var max_assist := 0.0
+	var ok_layout := true
+	for i in 200:
+		hud.setup_round(false)
+		max_plain = maxf(max_plain, hud._speed)
+		ok_layout = ok_layout and is_equal_approx(hud._zone.size.x, hud.ZONE_WIDTH)
+		hud.setup_round(true)
+		max_assist = maxf(max_assist, hud._speed)
+		var z: ColorRect = hud._zone
+		var p: ColorRect = hud._perfect
+		ok_layout = ok_layout and z.size.x >= hud.ZONE_WIDTH * 1.3 - 0.01 and z.position.x >= 0.0 \
+			and z.position.x + z.size.x <= 496.0 and absf(p.position.x * 2 + p.size.x - z.size.x) < 0.01
+	_check(max_assist <= 1.7 * 0.7, "with assist the needle is at least 30%% slower (fastest assisted round %.2f)" % max_assist)
+	_check(max_plain > 1.1 and max_plain <= 1.7, "without assist the needle speed is unchanged")
+	_check(ok_layout, "assist widens the zone by 30%+, keeps it on the bar and the perfect band centred")
+	# Needle on the perfect band with assist on still pays the perfect bonus.
+	hud.setup_round(true)
+	var result := []
+	hud._timing_cb = func(hit: bool, perfect: bool): result.assign([hit, perfect])
+	hud._timing = true
+	hud.force_needle_to_perfect()
+	hud.resolve_timing()
+	_check(result == [true, true], "a needle on the perfect band with assist on is perfect")
+	# Greyscale: the band carries dark edges and white ticks that stand out from both colours.
+	var lum := func(c: Color) -> float: return c.get_luminance()
+	var edges: Array = hud._perfect.get_children().filter(func(n): return n is ColorRect)
+	var marks_dark: bool = edges.any(func(n): return lum.call(n.color) < 0.1)
+	var marks_light: bool = edges.any(func(n): return lum.call(n.color) > 0.95 and n.position.y >= 28.0)
+	_check(marks_dark and marks_light and absf(lum.call(hud._zone.color) - lum.call(Color.BLACK)) > 0.2,
+		"the perfect band has dark edges and white ticks below the bar")
+	hud.free()
+	_finished.append("card_assist")

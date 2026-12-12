@@ -17,7 +17,7 @@ From that data the game generates:
 
 - Break into parked cars (E) to grab goods, then carry them to the PAWN & GOLD fence to sell. Each break-in raises heat.
 - An arrow at the top of the screen points to the fence while you carry goods, and to the bodega when you can buy it or its register holds $100 or more. It hides when the place is on screen and within 40 m.
-- Run the FIND THE QUEEN card game: press E when the card is in the green (yellow pays more). You can't run it while cops are around.
+- Run the FIND THE QUEEN card game: press E when the card is in the green zone; the yellow band between the white ticks pays more. You can't run it while cops are around. Esc > Card game assist slows the card and widens the zone.
 - Buy the BODEGA for $600. Its register fills while you're out; come back and collect.
 - Heat: Noticed at 25, cops on foot at 50, more cops at 75. It cools off a few seconds after your last crime. Get caught and you lose half your cash.
 - Goal: own the bodega and have $2,000. A results screen then shows your time, cash, busts and best time (kept in `user://settings.cfg`), and lets you keep playing or start a new run.

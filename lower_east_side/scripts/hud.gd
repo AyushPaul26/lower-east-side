@@ -1,6 +1,12 @@
 extends CanvasLayer
 ## Builds the HUD in code: cash, heat, prompts, toasts, the card-game timing bar.
 
+const Settings := preload("res://scripts/settings.gd")
+const ZONE_WIDTH := 80.0
+const PERFECT_WIDTH := 16.0
+const ASSIST_SPEED := 0.65  # card game assist: needle at 65% speed...
+const ASSIST_ZONE := 1.4  # ...and a zone 40% wider
+
 var cash_label: Label
 var heat_bar: ProgressBar
 var heat_label: Label
@@ -173,20 +179,34 @@ func _build_timing() -> void:
 	timing_panel.add_child(bg)
 	_zone = ColorRect.new()
 	_zone.color = Color(0.2, 0.7, 0.3)
-	_zone.size = Vector2(80, 28)
+	_zone.size = Vector2(ZONE_WIDTH, 28)
 	bg.add_child(_zone)
 	_perfect = ColorRect.new()
 	_perfect.color = Color(0.95, 0.85, 0.2)
-	_perfect.size = Vector2(16, 28)
+	_perfect.size = Vector2(PERFECT_WIDTH, 28)
 	_zone.add_child(_perfect)
-	_perfect.position.x = 32
+	_perfect.position.x = (ZONE_WIDTH - PERFECT_WIDTH) / 2
+	# Mark the perfect band by shape as well as colour: dark edges inside the bar
+	# and white ticks under it, so it reads in greyscale and for colour-blind players.
+	for x in [0.0, PERFECT_WIDTH - 2.0]:
+		var edge := ColorRect.new()
+		edge.color = Color(0.05, 0.05, 0.05)
+		edge.position = Vector2(x, 0)
+		edge.size = Vector2(2, 28)
+		_perfect.add_child(edge)
+	for x in [-1.0, PERFECT_WIDTH - 2.0]:
+		var tick := ColorRect.new()
+		tick.color = Color.WHITE
+		tick.position = Vector2(x, 31)
+		tick.size = Vector2(3, 8)
+		_perfect.add_child(tick)
 	_needle = ColorRect.new()
 	_needle.color = Color.WHITE
 	_needle.size = Vector2(4, 36)
 	_needle.position.y = -4
 	bg.add_child(_needle)
 	var t := Label.new()
-	t.text = "Press E when the card lines up with the green"
+	t.text = "Press E when the card is in the zone. Between the ticks pays more."
 	t.position = Vector2(10, 4)
 	timing_panel.add_child(t)
 	timing_panel.visible = false
@@ -195,10 +215,17 @@ func start_timing(cb: Callable) -> void:
 	_timing_cb = cb
 	Art.play(get_tree(), "click")
 	_t = 0.0
-	_speed = randf_range(1.1, 1.7)
-	_zone.position.x = randf_range(140, 400)
+	setup_round(Settings.get_value("card_assist"))
 	timing_panel.visible = true
 	_timing = true
+
+## Picks the needle speed and the zone for one round; assist slows and widens them.
+func setup_round(assist: bool) -> void:
+	_speed = randf_range(1.1, 1.7) * (ASSIST_SPEED if assist else 1.0)
+	var w := ZONE_WIDTH * (ASSIST_ZONE if assist else 1.0)
+	_zone.size.x = w
+	_perfect.position.x = (w - PERFECT_WIDTH) / 2
+	_zone.position.x = randf_range(140, 480 - w)
 
 func needle_x() -> float:
 	return (sin(_t * _speed * PI - PI / 2) * 0.5 + 0.5) * 496.0

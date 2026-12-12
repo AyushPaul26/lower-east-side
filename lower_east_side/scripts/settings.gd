@@ -8,6 +8,7 @@ const DEFAULTS := {
 	"mouse_sensitivity": 0.003,
 	"invert_y": false,
 	"volume": 1.0,
+	"card_assist": false,  # slower needle and wider zone in the card game
 }
 
 static var path := PATH  # tests point this at a scratch file
