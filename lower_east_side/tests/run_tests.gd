@@ -311,6 +311,17 @@ func _test_pause() -> void:
 	menu._input(esc)
 	_check(not menu.visible, "the pause menu does not open over another paused screen")
 	paused = false
+	# #19: losing window focus pauses; getting it back does not resume on its own.
+	menu.pause_on_focus_loss = true
+	menu.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(paused and menu.visible, "losing window focus opens the pause menu")
+	menu.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_check(paused and menu.visible, "getting focus back leaves the game paused")
+	menu.close()
+	paused = true
+	menu.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(not menu.visible, "focus loss does not open the menu over another paused screen")
+	paused = false
 	menu.free()
 	_finished.append("pause")
 

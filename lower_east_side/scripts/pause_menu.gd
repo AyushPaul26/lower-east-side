@@ -6,6 +6,7 @@ extends CanvasLayer
 const Settings := preload("res://scripts/settings.gd")
 
 var panel: PanelContainer
+var pause_on_focus_loss := DisplayServer.get_name() != "headless"  # tests turn it on
 var _box: VBoxContainer
 var _resume: Button
 var _new_run: Button
@@ -104,6 +105,12 @@ func close() -> void:
 	get_tree().paused = false
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## Alt-tabbing away pauses, so the cops don't catch you while you're gone.
+## Coming back leaves the menu up; the player resumes when ready.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and pause_on_focus_loss:
+		open()
 
 func _input(event: InputEvent) -> void:
 	var esc: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE
