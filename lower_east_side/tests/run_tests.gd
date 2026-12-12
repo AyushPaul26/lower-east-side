@@ -7,8 +7,9 @@ const GameStateScript := preload("res://scripts/game_state.gd")
 const MapData := preload("res://scripts/map_data.gd")
 const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
+const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save"]
 
 var _failed := 0
 var _passed := 0
@@ -28,6 +29,7 @@ func _initialize() -> void:
 	_test_cop_spot()
 	_test_settings()
 	await _test_pause()
+	await _test_save()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -308,3 +310,46 @@ func _test_pause() -> void:
 	paused = false
 	menu.free()
 	_finished.append("pause")
+
+func _test_save() -> void:
+	# #8: a run survives a restart; a missing or corrupt save starts a new run.
+	var real_path: String = SaveGame.path
+	SaveGame.path = "user://_test_save.json"
+	SaveGame.erase()
+	_check(SaveGame.read().is_empty(), "no save file reads as a new run")
+	var gs := _state()
+	gs.cash = 1234
+	gs.owned["BODEGA"] = true
+	gs.elapsed = 321.5
+	gs.run_seed = 98765
+	var data: Dictionary = gs.to_save()
+	data["bodega"] = {"owned": true, "register": 150}
+	_check(SaveGame.write(data), "the run is written")
+	gs.free()
+	var back := SaveGame.read()
+	var gs2 := _state()
+	gs2.load_save(back)
+	_check(gs2.cash == 1234 and gs2.owned.has("BODEGA") and gs2.run_seed == 98765 and gs2.elapsed == 321.5,
+		"cash, businesses, seed and time come back after a restart")
+	_check(SaveGame.num(back.bodega, "register") == 150 and back.bodega.owned == true, "the bodega's register comes back")
+	for junk in ["", "{not json", "[1, 2, 3]", '{"version": 999, "cash": 5}']:
+		var f := FileAccess.open(SaveGame.path, FileAccess.WRITE)
+		f.store_string(junk)
+		f.close()
+		_check(SaveGame.read().is_empty(), "a corrupt or unknown save is ignored: %s" % junk.left(20))
+	gs2.load_save({"version": 1.0, "cash": "lots", "owned": "BODEGA", "seed": null, "elapsed": -5})
+	_check(gs2.cash == 0 and gs2.owned.is_empty() and gs2.elapsed == 0.0 and not gs2.goal_done,
+		"wrong-typed fields in a save fall back to a fresh run")
+	gs2.free()
+	# The bodega takes its saved state without charging for it.
+	var biz: Node3D = load("res://scripts/business.gd").new()
+	root.add_child(biz)
+	await process_frame
+	var cash_before: int = root.get_node("GameState").cash
+	biz.restore(true, 9999)
+	_check(biz.owned and biz.register == biz.register_cap and root.get_node("GameState").cash == cash_before,
+		"a restored bodega is owned, its register is capped, and nothing is charged")
+	biz.free()
+	SaveGame.erase()
+	SaveGame.path = real_path
+	_finished.append("save")

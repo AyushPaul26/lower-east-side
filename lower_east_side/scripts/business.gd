@@ -43,6 +43,14 @@ func use(_player) -> void:
 		GameState.add_cash(amt, business_name.to_lower() + " takings")
 		_refresh()
 
+## Puts back a saved state (from a continued run) without charging for it.
+func restore(is_owned: bool, saved_register: int) -> void:
+	owned = is_owned
+	register = clampi(saved_register, 0, register_cap) if is_owned else 0
+	if owned:
+		marker.mesh.material.albedo_color = Color(0.25, 0.75, 0.4)
+	_refresh()
+
 func _process(delta: float) -> void:
 	if not owned:
 		return

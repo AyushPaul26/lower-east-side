@@ -1,12 +1,14 @@
 extends CanvasLayer
 ## Esc (or Start on a controller) pauses the game and shows this panel:
-## resume, mouse sensitivity, invert Y, volume, quit. Settings save as they change.
+## resume, mouse sensitivity, invert Y, volume, new run, quit. Settings save as
+## they change; Quit saves the run first (main.gd listens for the close request).
 
 const Settings := preload("res://scripts/settings.gd")
 
 var panel: PanelContainer
 var _box: VBoxContainer
 var _resume: Button
+var _new_run: Button
 
 func _ready() -> void:
 	layer = 10
@@ -48,7 +50,8 @@ func _build() -> void:
 	_add_slider("Mouse sensitivity", "mouse_sensitivity", 0.0008, 0.008, 0.0002)
 	_add_check("Invert camera Y", "invert_y")
 	_add_slider("Volume", "volume", 0.0, 1.0, 0.05)
-	add_button("Quit", _quit)
+	_new_run = add_button("New run", _on_new_run)
+	add_button("Save and quit", _quit)
 
 ## Adds a button to the end of the panel. Other scripts use this for their own entries.
 func add_button(text: String, action: Callable) -> Button:
@@ -88,6 +91,7 @@ func open() -> void:
 	if visible or get_tree().paused:
 		return
 	visible = true
+	_new_run.text = "New run"
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_resume.grab_focus.call_deferred()
@@ -112,5 +116,14 @@ func _input(event: InputEvent) -> void:
 		open()
 		get_viewport().set_input_as_handled()
 
+## New run throws the current run away, so it asks for a second press.
+func _on_new_run() -> void:
+	if _new_run.text == "New run":
+		_new_run.text = "New run: press again to lose this run"
+		return
+	visible = false
+	GameState.new_run()
+
 func _quit() -> void:
+	get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
 	get_tree().quit()

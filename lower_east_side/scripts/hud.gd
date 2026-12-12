@@ -16,7 +16,6 @@ var _timing_cb: Callable
 var _t := 0.0
 var _speed := 1.4
 var _timing := false
-var _start_ms := 0
 
 var _last_cash := 0
 var _last_level := 0
@@ -30,7 +29,6 @@ func _ready() -> void:
 		th.default_font = body
 		get_tree().root.theme = th
 	var display := Art.display_font()
-	_start_ms = Time.get_ticks_msec()
 
 	cash_label = _label(56 if display else 40, Color(0.55, 0.95, 0.55))
 	if display:
@@ -93,9 +91,10 @@ func _ready() -> void:
 		_flash("BUSTED\nThe cops took $%d" % lost, 3.0))
 	GameState.goal_reached.connect(func():
 		Art.play(get_tree(), "goal")
-		var secs := (Time.get_ticks_msec() - _start_ms) / 1000
+		var secs := int(GameState.elapsed)
 		_flash("YOU'RE ESTABLISHED\nOwn a business and $%d banked in %d:%02d" % [GameState.GOAL_CASH, secs / 60, secs % 60], 6.0))
-	cash_label.text = "$0"
+	cash_label.text = "$%d" % GameState.cash  # a continued run starts with its cash
+	_last_cash = GameState.cash
 	_on_heat(0.0)
 
 func _anchor(c: Control, preset: int, pos: Vector2, sz: Vector2) -> void:

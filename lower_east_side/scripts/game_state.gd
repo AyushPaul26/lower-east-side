@@ -7,6 +7,8 @@ signal toast(text: String)
 signal busted(lost: int)
 signal goal_reached
 
+const SaveGame := preload("res://scripts/save_game.gd")
+
 const GOAL_CASH := 2000
 const HEAT_DECAY_PER_SEC := 1.2
 const HEAT_DECAY_DELAY := 6.0  # seconds after a crime before heat starts dropping
@@ -16,6 +18,8 @@ var cash := 0
 var heat := 0.0
 var owned := {}  # business id -> true
 var goal_done := false
+var elapsed := 0.0  # seconds of play in this run (pauses with the game)
+var run_seed := 0  # seeds placement, so a continued run puts things back where they were
 var _since_crime := 999.0
 var _bust_grace := 0.0
 
@@ -72,7 +76,47 @@ func heat_level() -> int:
 	if heat >= 25: return 1
 	return 0
 
+## What GameState keeps in the save file.
+func to_save() -> Dictionary:
+	return {"cash": cash, "owned": owned.keys(), "goal_done": goal_done,
+		"elapsed": elapsed, "seed": run_seed}
+
+## Restores a run from SaveGame.read(). Bad or missing fields keep their defaults.
+func load_save(d: Dictionary) -> void:
+	reset()
+	cash = maxi(SaveGame.num(d, "cash"), 0)
+	if typeof(d.get("owned")) == TYPE_ARRAY:
+		for id in d.owned:
+			if typeof(id) == TYPE_STRING:
+				owned[id] = true
+	goal_done = d.get("goal_done") == true
+	var secs = d.get("elapsed")
+	elapsed = maxf(float(secs), 0.0) if typeof(secs) in [TYPE_INT, TYPE_FLOAT] else 0.0
+	run_seed = SaveGame.num(d, "seed")
+	cash_changed.emit(cash)
+
+## Back to a fresh run: no cash, no heat, nothing owned.
+func reset() -> void:
+	cash = 0
+	heat = 0.0
+	owned = {}
+	goal_done = false
+	elapsed = 0.0
+	run_seed = 0
+	_since_crime = 999.0
+	_bust_grace = 0.0
+	cash_changed.emit(cash)
+	heat_changed.emit(heat)
+
+## Deletes the save and rebuilds the city for a fresh run.
+func new_run() -> void:
+	SaveGame.erase()
+	reset()
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
 func _process(delta: float) -> void:
+	elapsed += delta
 	_bust_grace = max(_bust_grace - delta, 0.0)
 	_since_crime += delta
 	if heat > 0.0 and _since_crime > HEAT_DECAY_DELAY:

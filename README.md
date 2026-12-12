@@ -99,6 +99,8 @@ The map ships with the repo, so the game runs offline. If `data/les.json` is mis
 | Use, steal, buy | E | X |
 | Pause, settings, quit | Esc | Start |
 
+The run saves every 30 seconds and when you quit, and picks up where you left off next time. Esc > New run starts over.
+
 <a id="how-it-works"></a>
 
 ## How it works

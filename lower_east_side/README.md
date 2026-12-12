@@ -20,6 +20,7 @@ From that data the game generates:
 - Buy the BODEGA for $600. Its register fills while you're out; come back and collect.
 - Heat: Noticed at 25, cops on foot at 50, more cops at 75. It cools off a few seconds after your last crime. Get caught and you lose half your cash.
 - Goal: own the bodega and have $2,000.
+- The run saves to `user://save.json` every 30 seconds and when you quit from the pause menu (Esc), and continues on the next start. Esc > New run starts over. The autotest and screenshot poses never read or write the save.
 
 ## Debug options
 
