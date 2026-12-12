@@ -177,6 +177,14 @@ func _on_downloaded(result: int, code: int, _headers: PackedStringArray, body: P
 func _download_failed(why: String) -> void:
 	_loading_label.text = "Map download failed (%s). Check your connection and press R to try again." % why
 	_can_retry = true
+	_map_failed("download failed: " + why)
+
+## Logs why the map is missing, and ends a headless check run at once instead of
+## leaving it on the loading screen until CI's timeout.
+func _map_failed(why: String) -> void:
+	push_error("Map not loaded: " + why)
+	if _debug_tools:
+		_debug_tools.map_failed(why)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _can_retry and event.pressed and not event.echo and event.keycode == KEY_R:
@@ -188,6 +196,7 @@ func build_city(text: String) -> void:
 	var data = JSON.parse_string(text)
 	if typeof(data) != TYPE_DICTIONARY or not data.has("elements"):
 		_loading_label.text = "Map data was not valid OSM JSON."
+		_map_failed("map data was not valid OSM JSON")
 		return
 	_builder = CityBuilder.new()
 	_builder.build(data, _city)

@@ -25,7 +25,7 @@ static func read() -> Dictionary:
 		return {}
 	var data = json.data
 	if typeof(data) != TYPE_DICTIONARY or data.get("version") != float(VERSION):
-		push_warning("Ignoring a save in %s that this version can't read" % path)
+		push_warning("Ignoring a save in %s that this version can't read" % file)
 		return {}
 	return data
 

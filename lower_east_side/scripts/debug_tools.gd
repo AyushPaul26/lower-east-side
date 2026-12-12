@@ -102,6 +102,17 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 			get_viewport().get_texture().get_image().save_png(switches["--screenshot"])
 			get_tree().quit()
 
+## main.gd calls this when the map can't be loaded or downloaded: the autotest and
+## the continue check fail straight away, with the reason, rather than hang.
+func map_failed(why: String) -> void:
+	if not (switches.has("--autotest") or switches.has("--continue-check")):
+		return
+	_check(false, "the map loads (%s)" % why)
+	if switches.has("--continue-check"):
+		_finish_continue_check()
+	else:
+		_finish_autotest()
+
 # ---------------------------------------------------------------- continue check
 
 ## Called by main.gd before it reads the save: point it at a scratch file, and

@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed"]
 
 var _failed := 0
 var _passed := 0
@@ -39,6 +39,7 @@ func _initialize() -> void:
 	await _test_info()
 	_test_city_builder()
 	await _test_traffic()
+	_test_map_failed()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -679,3 +680,22 @@ func _test_traffic() -> void:
 	car.free()
 	await process_frame
 	_finished.append("traffic")
+
+func _test_map_failed() -> void:
+	# #32: a map that can't be built is logged and reported to the debug tools,
+	# so a headless check run fails at once instead of waiting on the loading screen.
+	var main = load("res://scripts/main.gd").new()
+	main._loading_label = Label.new()
+	var fake := GDScript.new()
+	fake.source_code = "extends Node\nvar why := \"\"\nfunc map_failed(w): why = w\n"
+	fake.reload()
+	main._debug_tools = fake.new()
+	main.build_city("[1, 2, 3]")
+	_check("not valid" in main._loading_label.text and "not valid" in main._debug_tools.why, "invalid map data is shown and reported to the check run")
+	main._debug_tools.why = ""
+	main._download_failed("result 4, HTTP 0")
+	_check("press R" in main._loading_label.text and "HTTP 0" in main._debug_tools.why, "a failed download is shown and reported to the check run")
+	main._debug_tools.free()
+	main._loading_label.free()
+	main.free()
+	_finished.append("map_failed")
