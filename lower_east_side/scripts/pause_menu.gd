@@ -1,0 +1,116 @@
+extends CanvasLayer
+## Esc (or Start on a controller) pauses the game and shows this panel:
+## resume, mouse sensitivity, invert Y, volume, quit. Settings save as they change.
+
+const Settings := preload("res://scripts/settings.gd")
+
+var panel: PanelContainer
+var _box: VBoxContainer
+var _resume: Button
+
+func _ready() -> void:
+	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group("pause_menu")
+	_build()
+	visible = false
+
+func _build() -> void:
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+
+	panel = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.05, 0.06, 0.92)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(24)
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.custom_minimum_size = Vector2(440, 0)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	add_child(panel)
+
+	_box = VBoxContainer.new()
+	_box.add_theme_constant_override("separation", 12)
+	panel.add_child(_box)
+
+	var title := Label.new()
+	title.text = "PAUSED"
+	title.add_theme_font_size_override("font_size", 40)
+	title.add_theme_color_override("font_color", Color(1, 0.9, 0.6))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_box.add_child(title)
+
+	_resume = add_button("Resume", close)
+	_add_slider("Mouse sensitivity", "mouse_sensitivity", 0.0008, 0.008, 0.0002)
+	_add_check("Invert camera Y", "invert_y")
+	_add_slider("Volume", "volume", 0.0, 1.0, 0.05)
+	add_button("Quit", _quit)
+
+## Adds a button to the end of the panel. Other scripts use this for their own entries.
+func add_button(text: String, action: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.add_theme_font_size_override("font_size", 22)
+	b.pressed.connect(action)
+	_box.add_child(b)
+	return b
+
+func _add_slider(text: String, key: String, lo: float, hi: float, step: float) -> HSlider:
+	var l := Label.new()
+	l.text = text
+	_box.add_child(l)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = Settings.get_value(key)
+	s.value_changed.connect(func(v): Settings.set_value(key, v))
+	_box.add_child(s)
+	return s
+
+func _add_check(text: String, key: String) -> CheckBox:
+	var c := CheckBox.new()
+	c.text = text
+	c.button_pressed = Settings.get_value(key)
+	c.toggled.connect(func(on): Settings.set_value(key, on))
+	_box.add_child(c)
+	return c
+
+func is_open() -> bool:
+	return visible
+
+func open() -> void:
+	# Only pause a running game: another screen may already hold the pause.
+	if visible or get_tree().paused:
+		return
+	visible = true
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_resume.grab_focus.call_deferred()
+
+func close() -> void:
+	if not visible:
+		return
+	visible = false
+	get_tree().paused = false
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _input(event: InputEvent) -> void:
+	var esc: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE
+	var start: bool = event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START
+	if not (esc or start):
+		return
+	if visible:
+		close()
+		get_viewport().set_input_as_handled()
+	elif not get_tree().paused:
+		open()
+		get_viewport().set_input_as_handled()
+
+func _quit() -> void:
+	get_tree().quit()

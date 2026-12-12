@@ -6,8 +6,9 @@ extends SceneTree
 const GameStateScript := preload("res://scripts/game_state.gd")
 const MapData := preload("res://scripts/map_data.gd")
 const RoadGrid := preload("res://scripts/road_grid.gd")
+const Settings := preload("res://scripts/settings.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause"]
 
 var _failed := 0
 var _passed := 0
@@ -25,6 +26,8 @@ func _initialize() -> void:
 	await _test_glitches()
 	_test_gamepad()
 	_test_cop_spot()
+	_test_settings()
+	await _test_pause()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -259,3 +262,49 @@ func _test_cop_spot() -> void:
 		"no open sample beyond 18 m means no spawn")
 	director.free()
 	_finished.append("cop_spot")
+
+func _test_settings() -> void:
+	# #9: settings are kept in a file and survive a restart; a bad file means defaults.
+	var real_path: String = Settings.path
+	Settings.path = "user://_test_settings.cfg"
+	DirAccess.remove_absolute(Settings.path)
+	Settings.load_file()
+	_check(Settings.get_value("mouse_sensitivity") == Settings.DEFAULTS.mouse_sensitivity, "no settings file means default sensitivity")
+	Settings.set_value("mouse_sensitivity", 0.006)
+	Settings.set_value("invert_y", true)
+	Settings._values = {}  # forget everything, as a restart would
+	_check(is_equal_approx(Settings.get_value("mouse_sensitivity"), 0.006) and Settings.get_value("invert_y") == true,
+		"changed settings are read back after a restart")
+	var f := FileAccess.open(Settings.path, FileAccess.WRITE)
+	f.store_string("[settings]\nmouse_sensitivity=\"fast\"\ninvert_y=1\nvolume=0\n")
+	f.close()
+	Settings.load_file()
+	_check(Settings.get_value("mouse_sensitivity") == Settings.DEFAULTS.mouse_sensitivity and Settings.get_value("invert_y") == false,
+		"wrong-typed settings fall back to the defaults")
+	_check(Settings.get_value("volume") == 0.0 and AudioServer.is_bus_mute(0), "volume 0 (written as an int) mutes the master bus")
+	DirAccess.remove_absolute(Settings.path)
+	Settings.path = real_path
+	Settings.load_file()
+	_finished.append("settings")
+
+func _test_pause() -> void:
+	# #9: Esc pauses everything (heat, cops) and Esc again resumes.
+	var menu: CanvasLayer = load("res://scripts/pause_menu.gd").new()
+	root.add_child(menu)
+	await process_frame
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	menu._input(esc)
+	var gs: Node = root.get_node("GameState")
+	_check(paused and menu.visible, "Esc opens the pause menu and pauses the tree")
+	_check(not gs.can_process(), "GameState (heat) stops while paused")
+	_check(menu.can_process(), "the pause menu still runs while paused")
+	menu._input(esc)
+	_check(not paused and not menu.visible, "Esc again resumes")
+	paused = true  # something else holds the pause (a results screen, say)
+	menu._input(esc)
+	_check(not menu.visible, "the pause menu does not open over another paused screen")
+	paused = false
+	menu.free()
+	_finished.append("pause")

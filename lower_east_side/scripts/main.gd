@@ -41,6 +41,8 @@ const Placement := preload("res://scripts/placement.gd")
 const Signs := preload("res://scripts/signs.gd")
 const CopDirector := preload("res://scripts/cop_director.gd")
 const DebugTools := preload("res://scripts/debug_tools.gd")
+const PauseMenu := preload("res://scripts/pause_menu.gd")
+const Settings := preload("res://scripts/settings.gd")
 
 func _ready() -> void:
 	var switches := DebugTools.read_switches()
@@ -48,8 +50,10 @@ func _ready() -> void:
 	var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and Art.apply_sky(we.environment):
 		print("ART sky=hdri")
+	Settings.load_file()
 	hud = HUD.new()
 	add_child(hud)
+	add_child(PauseMenu.new())
 	if not switches.is_empty():
 		_debug_tools = DebugTools.new()
 		_debug_tools.switches = switches
@@ -128,7 +132,7 @@ func build_city(text: String) -> void:
 	_place_player(_builder.spawn_candidates)
 
 	_loading_label.visible = false
-	hud.set_info("Lower East Side, NYC. Goal: own a business and bank $%d.\nWASD move, Shift sprint, Space jump, E use, mouse look, Esc frees mouse\nMap data (c) OpenStreetMap contributors. Character: GDQuest Open 3D Mannequin (CC-BY 4.0)" % GameState.GOAL_CASH)
+	hud.set_info("Lower East Side, NYC. Goal: own a business and bank $%d.\nWASD move, Shift sprint, Space jump, E use, mouse look, Esc pause and settings\nMap data (c) OpenStreetMap contributors. Character: GDQuest Open 3D Mannequin (CC-BY 4.0)" % GameState.GOAL_CASH)
 	_spawn_gameplay.call_deferred()
 	var stats: Dictionary = _builder.stats
 	print("CITY_BUILT buildings=%d roads=%d skipped=%d" % [stats.buildings, stats.roads, stats.skipped])

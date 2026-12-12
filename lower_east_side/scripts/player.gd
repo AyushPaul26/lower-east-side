@@ -1,14 +1,15 @@
 extends CharacterBody3D
 ## Third-person grey-box player: WASD to move, Shift to sprint, Space to jump,
-## mouse to look, Esc to free the mouse.
+## mouse to look. Esc pauses (pause_menu.gd); mouse sensitivity and invert Y
+## come from settings.gd.
 
 @export var walk_speed := 4.5
 @export var sprint_speed := 8.0
 @export var jump_velocity := 5.0
-@export var mouse_sensitivity := 0.003
 @export var stick_sensitivity := 2.6  # radians per second at full right-stick deflection
 
 const STICK_DEADZONE := 0.15
+const Settings := preload("res://scripts/settings.gd")
 
 ## Adds controller bindings to the keyboard actions in the input map: left stick to move,
 ## A to jump, X to use, left stick click to sprint. Safe to call more than once.
@@ -161,12 +162,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			t.use(self)
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_pivot.rotation.y -= event.relative.x * mouse_sensitivity
-		_arm.rotation.x = clamp(_arm.rotation.x - event.relative.y * mouse_sensitivity, -1.2, 0.4)
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		var sens: float = Settings.get_value("mouse_sensitivity")
+		_pivot.rotation.y -= event.relative.x * sens
+		_tilt(event.relative.y * sens)
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## Tilts the camera up or down; positive amounts look down unless invert Y is on.
+func _tilt(amount: float) -> void:
+	if Settings.get_value("invert_y"):
+		amount = -amount
+	_arm.rotation.x = clamp(_arm.rotation.x - amount, -1.2, 0.4)
 
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
@@ -178,7 +184,7 @@ func _physics_process(delta: float) -> void:
 	var look := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 	if look.length() > STICK_DEADZONE:
 		_pivot.rotation.y -= look.x * stick_sensitivity * delta
-		_arm.rotation.x = clamp(_arm.rotation.x - look.y * stick_sensitivity * delta, -1.2, 0.4)
+		_tilt(look.y * stick_sensitivity * delta)
 
 	if frozen:
 		velocity.x = 0

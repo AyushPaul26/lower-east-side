@@ -97,7 +97,7 @@ The map ships with the repo, so the game runs offline. If `data/les.json` is mis
 | Sprint | Shift | Click the left stick |
 | Jump | Space | A |
 | Use, steal, buy | E | X |
-| Free the mouse | Esc | |
+| Pause, settings, quit | Esc | Start |
 
 <a id="how-it-works"></a>
 
