@@ -15,6 +15,7 @@ extends Node3D
 const OVERPASS_URL := "https://overpass-api.de/api/interpreter"
 const BUNDLED_PATH := "res://data/les.json"
 const CACHE_PATH := "user://les_cache.json"
+const DOWNLOAD_TIMEOUT := 90.0  # seconds; above the 60 s the query gives the server, so a stalled connection ends
 
 @onready var _city: Node3D = $City
 @onready var _loading_label: Label = $UI/HUD  # status text while the map loads
@@ -138,14 +139,17 @@ func _download() -> void:
 	var b := "(%f,%f,%f,%f)" % [bb.south, bb.west, bb.north, bb.east]
 	var q := "[out:json][timeout:60];(way[\"building\"]%s;way[\"highway\"]%s;);out geom;" % [b, b]
 	var req := HTTPRequest.new()
+	req.timeout = DOWNLOAD_TIMEOUT
 	add_child(req)
-	req.request_completed.connect(_on_downloaded)
+	req.request_completed.connect(_on_downloaded.bind(req))
 	var err := req.request(OVERPASS_URL, ["Content-Type: application/x-www-form-urlencoded"],
 		HTTPClient.METHOD_POST, "data=" + q.uri_encode())
 	if err != OK:
-		_loading_label.text = "Could not start the map download (error %d)." % err
+		req.queue_free()
+		_download_failed("could not start, error %d" % err)
 
-func _on_downloaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+func _on_downloaded(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray, req: HTTPRequest) -> void:
+	req.queue_free()
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		_download_failed("result %d, HTTP %d" % [result, code])
 		return
