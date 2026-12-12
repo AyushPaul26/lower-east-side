@@ -1,6 +1,7 @@
 extends Interactable
 ## Street card game: a timing check. Hit the green zone to win the mark's money.
 
+const Controls := preload("res://scripts/controls.gd")
 const COOLDOWN := 3.0
 const HEAT_WIN := 6.0
 const HEAT_LOSE := 12.0
@@ -22,7 +23,7 @@ func prompt(_player) -> String:
 		return "Waiting for a new mark..."
 	if GameState.heat_level() >= 2:
 		return "Too hot to run a game with cops around"
-	return "E: Run the card game"
+	return "%s: Run the card game" % Controls.use_key()
 
 func use(player) -> void:
 	if _cooldown > 0.0 or GameState.heat_level() >= 2:

@@ -184,7 +184,7 @@ func build_city(text: String) -> void:
 	_place_player(_builder.spawn_candidates)
 
 	_loading_label.visible = false
-	hud.set_info("Lower East Side, NYC. Goal: own a business and bank $%d.\nWASD move, Shift sprint, Space jump, E use, mouse look, Esc pause and settings\nMap data (c) OpenStreetMap contributors. Character: GDQuest Open 3D Mannequin (CC-BY 4.0)" % GameState.GOAL_CASH)
+	hud.set_info("Lower East Side, NYC. Goal: own a business and bank $%d.\n{controls}\nMap data (c) OpenStreetMap contributors. Character: GDQuest Open 3D Mannequin (CC-BY 4.0)" % GameState.GOAL_CASH)
 	_spawn_gameplay.call_deferred()
 	var stats: Dictionary = _builder.stats
 	print("CITY_BUILT buildings=%d roads=%d skipped=%d" % [stats.buildings, stats.roads, stats.skipped])

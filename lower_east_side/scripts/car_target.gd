@@ -1,6 +1,7 @@
 extends Interactable
 ## A parked car you can break into. Gives one item to carry to the fence.
 
+const Controls := preload("res://scripts/controls.gd")
 const LOOT := ["car stereo", "laptop bag", "GPS unit", "sunglasses case", "phone"]
 const RESPAWN := 75.0
 const HEAT := 14.0
@@ -28,7 +29,7 @@ func prompt(player) -> String:
 		return ""
 	if player.carrying != "":
 		return "Hands full. Sell the %s first" % player.carrying
-	return "E: Break into car"
+	return "%s: Break into car" % Controls.use_key()
 
 func use(player) -> void:
 	if looted or player.carrying != "":

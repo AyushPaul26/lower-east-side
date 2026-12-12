@@ -1,6 +1,7 @@
 extends Interactable
 ## Buys stolen goods. No questions asked.
 
+const Controls := preload("res://scripts/controls.gd")
 const PRICES := {"car stereo": 140, "laptop bag": 220, "GPS unit": 90, "sunglasses case": 60, "phone": 160}
 
 func _ready() -> void:
@@ -20,7 +21,7 @@ func _ready() -> void:
 func prompt(player) -> String:
 	if player.carrying == "":
 		return "The fence only buys goods. Hit some cars."
-	return "E: Sell %s ($%d)" % [player.carrying, _price(player.carrying)]
+	return "%s: Sell %s ($%d)" % [Controls.use_key(), player.carrying, _price(player.carrying)]
 
 func use(player) -> void:
 	if player.carrying == "":

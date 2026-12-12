@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Builds the HUD in code: cash, heat, prompts, toasts, the card-game timing bar.
 
 const Settings := preload("res://scripts/settings.gd")
+const Controls := preload("res://scripts/controls.gd")
 const ZONE_WIDTH := 80.0
 const PERFECT_WIDTH := 16.0
 const ASSIST_SPEED := 0.65  # card game assist: needle at 65% speed...
@@ -24,6 +25,8 @@ var _speed := 1.4
 var _timing := false
 
 var _last_cash := 0
+var _info_text := ""  # set_info() text; "{controls}" stands for the current device's controls
+var _timing_label: Label
 var _last_level := 0
 
 func _ready() -> void:
@@ -206,7 +209,8 @@ func _build_timing() -> void:
 	_needle.position.y = -4
 	bg.add_child(_needle)
 	var t := Label.new()
-	t.text = "Press E when the card is in the zone. Between the ticks pays more."
+	_timing_label = t
+	_set_timing_text()
 	t.position = Vector2(10, 4)
 	timing_panel.add_child(t)
 	timing_panel.visible = false
@@ -216,6 +220,7 @@ func start_timing(cb: Callable) -> void:
 	Art.play(get_tree(), "click")
 	_t = 0.0
 	setup_round(Settings.get_value("card_assist"))
+	_set_timing_text()
 	timing_panel.visible = true
 	_timing = true
 
@@ -270,4 +275,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		resolve_timing()
 
 func set_info(text: String) -> void:
-	info_label.text = text
+	_info_text = text
+	info_label.text = text.replace("{controls}", Controls.hint())
+
+func _set_timing_text() -> void:
+	_timing_label.text = "Press %s when the card is in the zone. Between the ticks pays more." % Controls.use_key()
+
+## Follows the device in use, so hints name the buttons the player is holding.
+func _input(event: InputEvent) -> void:
+	if Controls.note(event):
+		set_info(_info_text)
+		_set_timing_text()

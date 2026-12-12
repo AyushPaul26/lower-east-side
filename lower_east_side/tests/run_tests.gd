@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls"]
 
 var _failed := 0
 var _passed := 0
@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_waypoint()
 	_test_results()
 	_test_card_assist()
+	_test_controls()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -518,3 +519,31 @@ func _test_card_assist() -> void:
 		"the perfect band has dark edges and white ticks below the bar")
 	hud.free()
 	_finished.append("card_assist")
+
+func _test_controls() -> void:
+	# #26: prompts name the button of the device in use, E on the keyboard, X on a controller.
+	var Controls = load("res://scripts/controls.gd")
+	var car: Node = load("res://scripts/car_target.gd").new()  # loaded at run time, like the other scene scripts
+	var who := {"carrying": ""}
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_W
+	Controls.note(key)
+	_check(Controls.use_key() == "E" and car.prompt(who).begins_with("E:"), "keyboard play shows E prompts")
+	var drift := InputEventJoypadMotion.new()
+	drift.axis_value = 0.2
+	_check(not Controls.note(drift) and not Controls.using_pad, "a drifting stick doesn't switch to controller prompts")
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_A
+	pad.pressed = true
+	_check(Controls.note(pad) and Controls.use_key() == "X" and car.prompt(who).begins_with("X:"), "pressing a controller button switches prompts to X")
+	_check("Start" in Controls.hint() and not ("WASD" in Controls.hint()), "the control hint lists controller buttons")
+	var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+	hud._build_timing()
+	_check(hud._timing_label.text.begins_with("Press X"), "the card game says Press X with a controller")
+	Controls.note(key)
+	hud._set_timing_text()
+	_check(hud._timing_label.text.begins_with("Press E") and "WASD" in Controls.hint(), "back on the keyboard, it says E again")
+	hud.free()
+	car.free()
+	_finished.append("controls")

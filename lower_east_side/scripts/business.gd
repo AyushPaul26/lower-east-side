@@ -1,6 +1,8 @@
 extends Interactable
 ## A front business. Buy it once, then it fills its register while you're out.
 
+const Controls := preload("res://scripts/controls.gd")
+
 @export var business_name := "BODEGA"
 @export var price := 600
 @export var income := 25        # per tick
@@ -23,10 +25,10 @@ func prompt(_player) -> String:
 	if not owned:
 		if GameState.cash < price:
 			return "%s for sale: $%d (you have $%d)" % [business_name, price, GameState.cash]
-		return "E: Buy the %s for $%d" % [business_name.to_lower(), price]
+		return "%s: Buy the %s for $%d" % [Controls.use_key(), business_name.to_lower(), price]
 	if register <= 0:
 		return "Register is empty. Come back later."
-	return "E: Collect $%d from the register" % register
+	return "%s: Collect $%d from the register" % [Controls.use_key(), register]
 
 func use(_player) -> void:
 	if not owned:
