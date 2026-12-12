@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic"]
 
 var _failed := 0
 var _passed := 0
@@ -37,6 +37,8 @@ func _initialize() -> void:
 	_test_ui_scale()
 	_test_hud_fit()
 	await _test_info()
+	_test_city_builder()
+	await _test_traffic()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -593,3 +595,72 @@ func _test_info() -> void:
 	menu.free()
 	hud.free()
 	_finished.append("info")
+
+## Overpass-style way from points in local metres (x east, y south), for the city tests.
+func _way(cb, kind: String, tags: Dictionary, pts: Array, id := 1) -> Dictionary:
+	var geom := []
+	for p in pts:
+		geom.append({"lat": cb._lat0 - p.y / cb.M_PER_LAT, "lon": cb._lon0 + p.x / cb._m_per_lon})
+	var t := tags.duplicate()
+	t[kind] = tags.get(kind, "yes")
+	return {"type": "way", "id": id, "tags": t, "geometry": geom}
+
+func _test_city_builder() -> void:
+	# #30: what becomes a building, a street, a traffic path or a sign, from small hand-made maps.
+	var CityBuilder = load("res://scripts/city_builder.gd")
+	var cb = CityBuilder.new()
+	_check(is_equal_approx(cb._building_height({"height": "12 m"}, 1), 12.0), "a mapped height is used, units and all")
+	_check(is_equal_approx(cb._building_height({"building:levels": "5"}, 1), 5 * 3.3 + 1.0), "otherwise the level count sets the height")
+	var h1: float = cb._building_height({}, 77)
+	_check(h1 >= 4 * 3.3 + 1.0 and h1 <= 6 * 3.3 + 1.0 and h1 == cb._building_height({}, 77), "unmapped buildings get 4 to 6 floors, the same each run")
+	var sq := [Vector2(0, 0), Vector2(10, 0), Vector2(10, 10), Vector2(0, 10)]
+	var data := {"elements": [
+		_way(cb, "building", {}, sq + [sq[0]], 11),  # closed ring
+		_way(cb, "building", {}, [Vector2(0, 0), Vector2(5, 0)], 12),  # too few points
+		_way(cb, "building", {"height": "10", "min_height": "30"}, sq, 13),  # base above the top
+		_way(cb, "building", {"building": "roof"}, sq, 14),  # roofs over open ground are left out
+		_way(cb, "highway", {"highway": "residential", "name": "Test Street"}, [Vector2(-50, 20), Vector2(50, 20)], 15),
+		_way(cb, "highway", {"highway": "footway"}, [Vector2(20, -30), Vector2(20, 30)], 16),
+		{"type": "way", "id": 17, "tags": {"building": "yes"}, "geometry": [{"lat": 40.72}, {"lat": 40.72, "lon": -73.99}]},
+		{"type": "way", "id": 18, "tags": "junk", "geometry": "junk"},
+		"not a way",
+	]}
+	var city := Node3D.new()
+	cb.build(data, city)
+	_check(cb.stats.buildings == 1, "a closed ring builds one building (got %d)" % cb.stats.buildings)
+	_check(cb.stats.skipped == 4, "short outlines, a base above the top and malformed ways are skipped (got %d)" % cb.stats.skipped)
+	_check(cb.bmin.is_equal_approx(Vector2(0, 0)) and cb.bmax.is_equal_approx(Vector2(10, 10)), "the map extent covers the building")
+	_check(cb.stats.roads == 2 and cb.roads.segs.size() == 1, "both ways count as roads, but only the street is drivable surface")
+	_check(cb.traffic_paths.size() == 1 and cb.spawn_candidates.size() == 2, "the street is a traffic path with two spawn points")
+	_check(cb.street_samples.size() == 6, "a 100 m street gets a sample every 15 m (got %d)" % cb.street_samples.size())
+	_check(cb.sign_spots.size() == 2 and cb.sign_spots[0].name == "Test Street", "a named street gets a sign spot at each end")
+	_check(city.get_node_or_null("Buildings") != null and city.get_node_or_null("Roads") != null, "building and street meshes are added")
+	city.free()
+	_finished.append("city_builder")
+
+func _test_traffic() -> void:
+	# #30: at the end of a street a car turns onto one that carries on, and U-turns at a dead end.
+	var TrafficCar = load("res://scripts/traffic_car.gd")
+	var a := {"pts": PackedVector2Array([Vector2(0, 0), Vector2(50, 0)]), "w": 10.0}
+	var on := {"pts": PackedVector2Array([Vector2(50, 0), Vector2(50, 60)]), "w": 12.0}
+	var back := {"pts": PackedVector2Array([Vector2(50, 0), Vector2(10, 0)]), "w": 10.0}  # doubles back
+	var car = TrafficCar.new()
+	root.add_child(car)
+	car.set_physics_process(false)
+	car.network = [a, on, back]
+	car.start(a.pts, 5.0, 0, 1)
+	car._next_street()
+	_check(car.path == on.pts and car._dir == 1 and car._seg == 0 and car.half_width == 6.0, "at a corner the car turns onto the street that carries on")
+	car.network = [a, back]
+	car.start(a.pts, 5.0, 0, 1)
+	car._next_street()
+	_check(car.path == a.pts and car._dir == -1, "with only a way back, the car U-turns on its own street")
+	car.start(a.pts, 5.0, 0, 1)
+	car._t = 0.0
+	car._speed = car.CRUISE
+	car.network = [a]
+	car._physics_process(60.0 / car.CRUISE)  # drives 60 m: past the 50 m end
+	_check(car._dir == -1 and car._t >= 0.0, "driving off a dead end turns the car around")
+	car.free()
+	await process_frame
+	_finished.append("traffic")

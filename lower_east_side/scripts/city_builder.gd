@@ -49,12 +49,13 @@ func build(data: Dictionary, city: Node3D) -> void:
 	rst.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	for el in data.elements:
-		if el.get("type") != "way" or not el.has("geometry"):
+		if typeof(el) != TYPE_DICTIONARY or el.get("type") != "way" or not el.has("geometry"):
 			continue
-		var tags: Dictionary = el.get("tags", {})
-		var pts := PackedVector2Array()
-		for g in el.geometry:
-			pts.append(to_local_xz(g.lat, g.lon))
+		var tags: Dictionary = el.tags if typeof(el.get("tags")) == TYPE_DICTIONARY else {}
+		var pts := _way_points(el.geometry)
+		if pts.is_empty():
+			stats.skipped += 1  # malformed geometry (a downloaded or edited file): leave the way out
+			continue
 		if tags.has("building") and String(tags.building) in ["roof", "canopy", "carport"]:
 			continue
 		if tags.has("building"):
@@ -96,6 +97,18 @@ func build(data: Dictionary, city: Node3D) -> void:
 	_add_ground()
 	_add_mesh(bst.commit(), Art.facade_material(), true, "Buildings")
 	_add_mesh(rst.commit(), Art.street_material(true), false, "Roads")
+
+## A way's points in local metres, or an empty array if any point lacks a numeric lat and lon.
+func _way_points(geometry) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	if typeof(geometry) != TYPE_ARRAY:
+		return pts
+	for g in geometry:
+		if typeof(g) != TYPE_DICTIONARY or typeof(g.get("lat")) not in [TYPE_FLOAT, TYPE_INT] \
+				or typeof(g.get("lon")) not in [TYPE_FLOAT, TYPE_INT]:
+			return PackedVector2Array()
+		pts.append(to_local_xz(g.lat, g.lon))
+	return pts
 
 func _building_height(tags: Dictionary, id: int) -> float:
 	if tags.has("height"):
