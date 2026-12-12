@@ -113,7 +113,8 @@ func save_run() -> void:
 		return
 	var data := GameState.to_save()
 	data["bodega"] = {"owned": _placed.bodega.owned, "register": _placed.bodega.register}
-	SaveGame.write(data)
+	if not SaveGame.write(data):
+		push_warning("Could not save the run to %s" % SaveGame.path)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:

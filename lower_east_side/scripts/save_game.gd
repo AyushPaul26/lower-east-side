@@ -14,11 +14,14 @@ static func write(data: Dictionary) -> bool:
 	return MapData.save_atomic(path, JSON.stringify(d, "\t"))
 
 static func read() -> Dictionary:
-	if not FileAccess.file_exists(path):
+	# A crash between deleting the old save and renaming the new one into place
+	# leaves only the finished temp file; use it.
+	var file := path if FileAccess.file_exists(path) else path + ".tmp"
+	if not FileAccess.file_exists(file):
 		return {}
 	var json := JSON.new()  # parse() fails quietly, unlike JSON.parse_string()
-	if json.parse(FileAccess.get_file_as_string(path)) != OK:
-		push_warning("Ignoring a corrupt save in %s" % path)
+	if json.parse(FileAccess.get_file_as_string(file)) != OK:
+		push_warning("Ignoring a corrupt save in %s" % file)
 		return {}
 	var data = json.data
 	if typeof(data) != TYPE_DICTIONARY or data.get("version") != float(VERSION):
@@ -27,8 +30,9 @@ static func read() -> Dictionary:
 	return data
 
 static func erase() -> void:
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(path)
+	for file in [path, path + ".tmp"]:
+		if FileAccess.file_exists(file):
+			DirAccess.remove_absolute(file)
 
 ## Reads a whole number from loaded JSON (numbers come back as floats).
 static func num(d: Dictionary, key: String, fallback := 0) -> int:

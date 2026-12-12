@@ -346,6 +346,21 @@ func _test_save() -> void:
 	_check(gs2.cash == 1234 and gs2.owned.has("BODEGA") and gs2.run_seed == 98765 and gs2.elapsed == 321.5,
 		"cash, businesses, seed and time come back after a restart")
 	_check(SaveGame.num(back.bodega, "register") == 150 and back.bodega.owned == true, "the bodega's register comes back")
+	# #20: a crash after the old save was deleted but before the new one was renamed
+	# into place leaves only the temp file; it still loads, and erase() clears it.
+	DirAccess.rename_absolute(SaveGame.path, SaveGame.path + ".tmp")
+	_check(SaveGame.num(SaveGame.read(), "cash") == 1234, "a save left in the temp file by a crash still loads")
+	SaveGame.erase()
+	_check(not FileAccess.file_exists(SaveGame.path + ".tmp") and SaveGame.read().is_empty(), "erase removes the temp file too")
+	var real_settings: String = Settings.path
+	Settings.path = "user://_test_crash.cfg"
+	Settings.set_best_time(123.0)
+	_check(not FileAccess.file_exists(Settings.path + ".tmp"), "settings are written through a temp file that is renamed into place")
+	DirAccess.rename_absolute(Settings.path, Settings.path + ".tmp")
+	_check(Settings.best_time() == 123.0, "settings left in the temp file by a crash still load")
+	DirAccess.remove_absolute(Settings.path + ".tmp")
+	Settings.path = real_settings
+	SaveGame.write(data)
 	for junk in ["", "{not json", "[1, 2, 3]", '{"version": 999, "cash": 5}']:
 		var f := FileAccess.open(SaveGame.path, FileAccess.WRITE)
 		f.store_string(junk)

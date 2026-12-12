@@ -29,8 +29,8 @@ static func set_value(key: String, value: Variant) -> void:
 ## Reads the file. Missing or wrong-typed values fall back to the defaults.
 static func load_file() -> void:
 	_values = DEFAULTS.duplicate()
-	var cf := ConfigFile.new()
-	if cf.load(path) == OK:
+	var cf := _open()
+	if cf:
 		for key in DEFAULTS:
 			var v = cf.get_value("settings", key, DEFAULTS[key])
 			var want := typeof(DEFAULTS[key])
@@ -41,26 +41,47 @@ static func load_file() -> void:
 	apply()
 
 static func save_file() -> void:
-	var cf := ConfigFile.new()
-	cf.load(path)  # keep any other sections in the file
+	var cf := _open()  # keep any other sections in the file
+	if cf == null:
+		cf = ConfigFile.new()
 	for key in _values:
 		cf.set_value("settings", key, _values[key])
-	cf.save(path)
+	_write(cf)
 
 ## Fastest goal time in seconds, or 0 if the goal was never reached. Kept in the
 ## same file, in its own [records] section.
 static func best_time() -> float:
-	var cf := ConfigFile.new()
-	if cf.load(path) != OK:
+	var cf := _open()
+	if cf == null:
 		return 0.0
 	var v = cf.get_value("records", "best_time", 0.0)
 	return float(v) if typeof(v) in [TYPE_INT, TYPE_FLOAT] else 0.0
 
 static func set_best_time(secs: float) -> void:
-	var cf := ConfigFile.new()
-	cf.load(path)
+	var cf := _open()
+	if cf == null:
+		cf = ConfigFile.new()
 	cf.set_value("records", "best_time", secs)
-	cf.save(path)
+	_write(cf)
+
+## The file, or the temp copy a crash mid-write left behind; null if neither loads.
+static func _open() -> ConfigFile:
+	for file in [path, path + ".tmp"]:
+		var cf := ConfigFile.new()
+		if FileAccess.file_exists(file) and cf.load(file) == OK:
+			return cf
+	return null
+
+## Writes through a temp file, so a crash never leaves half a settings file.
+static func _write(cf: ConfigFile) -> void:
+	var tmp := path + ".tmp"
+	var ok := cf.save(tmp) == OK
+	if ok:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+		ok = DirAccess.rename_absolute(tmp, path) == OK
+	if not ok:
+		push_warning("Could not save settings to %s" % path)
 
 ## Pushes the settings that are not read on demand (volume) into the engine.
 static func apply() -> void:
