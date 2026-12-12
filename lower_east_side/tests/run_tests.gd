@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info"]
 
 var _failed := 0
 var _passed := 0
@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_test_controls()
 	_test_ui_scale()
 	_test_hud_fit()
+	await _test_info()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -573,3 +574,22 @@ func _test_hud_fit() -> void:
 	_check(hud.heat_bar.offset_top >= cash_bottom + 2.0, "the heat bar starts below the cash digits (bar %d, digits end %.0f)" % [hud.heat_bar.offset_top, cash_bottom])
 	hud.free()
 	_finished.append("hud_fit")
+
+func _test_info() -> void:
+	# #29: the goal, controls and credits fade from the HUD, and the pause menu keeps them.
+	var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+	root.add_child(hud)
+	hud.info_secs = 0.1
+	hud.set_info("Goal line\n{controls}\nMap data (c) OpenStreetMap contributors.")
+	_check(hud.info_label.modulate.a == 1.0 and "OpenStreetMap" in hud.info_label.text, "the info block shows at the start")
+	await create_timer(2.0).timeout
+	_check(hud.info_label.modulate.a == 0.0, "the info block fades after its time")
+	var menu: CanvasLayer = load("res://scripts/pause_menu.gd").new()
+	root.add_child(menu)
+	await process_frame
+	menu.open()
+	_check(menu.about.visible and "OpenStreetMap" in menu.about.text and "Goal line" in menu.about.text, "the pause menu shows the goal, controls and credits")
+	menu.close()
+	menu.free()
+	hud.free()
+	_finished.append("info")

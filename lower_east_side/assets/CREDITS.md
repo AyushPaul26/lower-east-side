@@ -3,7 +3,7 @@
 Picked from the Free Game Dev Assets catalog (github.com/TMHSDigital/Free-Game-Dev-Assets).
 Some of these come with conditions you must keep if you redistribute the game or reuse the files:
 
-- The GDQuest mannequin (CC-BY 4.0) and the OpenStreetMap data (ODbL) require attribution. The game shows both credits on screen at the start, and the root README lists them.
+- The GDQuest mannequin (CC-BY 4.0) and the OpenStreetMap data (ODbL) require attribution. The game shows both credits on screen at the start and in the pause menu, and the root README lists them.
 - The fonts are under the SIL Open Font License: keep the `OFL-*.txt` licence files next to them.
 
 The CC0 assets (textures, sky, vehicles, sound effects) need no attribution; they are listed so it is clear where each file came from.

@@ -27,6 +27,8 @@ var _timing := false
 
 var _last_cash := 0
 var _info_text := ""  # set_info() text; "{controls}" stands for the current device's controls
+var info_secs := 20.0  # the goal, controls and credits fade after this; the pause menu keeps them
+var _info_fading := false
 var _timing_label: Label
 var _last_level := 0
 
@@ -277,7 +279,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func set_info(text: String) -> void:
 	_info_text = text
-	info_label.text = text.replace("{controls}", Controls.hint())
+	info_label.text = info_text()
+	if not _info_fading:
+		_info_fading = true
+		var tw := create_tween()
+		tw.tween_interval(info_secs)
+		tw.tween_property(info_label, "modulate:a", 0.0, 1.5)
+
+## The goal, controls and credits, for the current input device.
+func info_text() -> String:
+	return _info_text.replace("{controls}", Controls.hint())
 
 func _set_timing_text() -> void:
 	_timing_label.text = TIMING_TEXT % Controls.use_key()

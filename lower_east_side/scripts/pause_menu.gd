@@ -10,6 +10,7 @@ var pause_on_focus_loss := DisplayServer.get_name() != "headless"  # tests turn 
 var _box: VBoxContainer
 var _resume: Button
 var _fullscreen: CheckBox
+var about: Label  # goal, controls and credits, from the HUD
 var _new_run: Button
 
 func _ready() -> void:
@@ -32,7 +33,7 @@ func _build() -> void:
 	sb.set_content_margin_all(24)
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.custom_minimum_size = Vector2(440, 0)
+	panel.custom_minimum_size = Vector2(640, 0)  # wide enough for the credits on one line each
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	add_child(panel)
@@ -56,6 +57,12 @@ func _build() -> void:
 	_fullscreen = _add_check("Fullscreen (F11)", "fullscreen")
 	_new_run = add_button("New run", _on_new_run)
 	add_button("Save and quit", _quit)
+	about = Label.new()
+	about.add_theme_font_size_override("font_size", 14)
+	about.add_theme_color_override("font_color", Color(0.8, 0.8, 0.78))
+	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	about.custom_minimum_size = Vector2(592, 0)
+	_box.add_child(about)
 
 ## Adds a button to the end of the panel. Other scripts use this for their own entries.
 func add_button(text: String, action: Callable) -> Button:
@@ -130,6 +137,9 @@ func open() -> void:
 		return
 	visible = true
 	_new_run.text = "New run"
+	var hud = get_tree().get_first_node_in_group("hud")
+	about.text = hud.info_text() if hud else ""
+	about.visible = about.text != ""
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_resume.grab_focus.call_deferred()
