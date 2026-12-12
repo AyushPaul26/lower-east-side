@@ -200,4 +200,10 @@ func _autotest() -> void:
 	GameState.add_cash(GameState.GOAL_CASH)
 	log.call("goal_done=%s" % GameState.goal_done)
 	_check(GameState.goal_done, "owning a business with $%d reaches the goal" % GameState.GOAL_CASH)
+	# #14: the results screen follows the goal banner and pauses the game.
+	var results := get_tree().get_first_node_in_group("results")
+	await get_tree().create_timer(results.DELAY + 0.5).timeout
+	_check(results.visible and get_tree().paused, "the results screen opens after the goal and pauses the game")
+	results.close()
+	_check(not get_tree().paused, "keep playing resumes the game")
 	_finish_autotest()

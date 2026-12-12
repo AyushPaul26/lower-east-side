@@ -92,7 +92,7 @@ func _ready() -> void:
 	GameState.goal_reached.connect(func():
 		Art.play(get_tree(), "goal")
 		var secs := int(GameState.elapsed)
-		_flash("YOU'RE ESTABLISHED\nOwn a business and $%d banked in %d:%02d" % [GameState.GOAL_CASH, secs / 60, secs % 60], 6.0))
+		_flash("YOU'RE ESTABLISHED\nOwn a business and $%d banked in %d:%02d" % [GameState.GOAL_CASH, secs / 60, secs % 60], 2.5))  # then results.gd
 	cash_label.text = "$%d" % GameState.cash  # a continued run starts with its cash
 	_last_cash = GameState.cash
 	_on_heat(0.0)

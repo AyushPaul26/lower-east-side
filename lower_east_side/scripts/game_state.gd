@@ -19,6 +19,7 @@ var heat := 0.0
 var owned := {}  # business id -> true
 var goal_done := false
 var elapsed := 0.0  # seconds of play in this run (pauses with the game)
+var busts := 0
 var run_seed := 0  # seeds placement, so a continued run puts things back where they were
 var _since_crime := 999.0
 var _bust_grace := 0.0
@@ -62,6 +63,7 @@ func bust() -> void:
 	if _bust_grace > 0.0:
 		return
 	_bust_grace = BUST_GRACE
+	busts += 1
 	var lost := int(cash * 0.5)
 	cash -= lost
 	heat = 0.0
@@ -79,7 +81,7 @@ func heat_level() -> int:
 ## What GameState keeps in the save file.
 func to_save() -> Dictionary:
 	return {"cash": cash, "owned": owned.keys(), "goal_done": goal_done,
-		"elapsed": elapsed, "seed": run_seed}
+		"elapsed": elapsed, "busts": busts, "seed": run_seed}
 
 ## Restores a run from SaveGame.read(). Bad or missing fields keep their defaults.
 func load_save(d: Dictionary) -> void:
@@ -93,6 +95,7 @@ func load_save(d: Dictionary) -> void:
 	var secs = d.get("elapsed")
 	elapsed = maxf(float(secs), 0.0) if typeof(secs) in [TYPE_INT, TYPE_FLOAT] else 0.0
 	run_seed = SaveGame.num(d, "seed")
+	busts = maxi(SaveGame.num(d, "busts"), 0)
 	cash_changed.emit(cash)
 
 ## Back to a fresh run: no cash, no heat, nothing owned.
@@ -103,6 +106,7 @@ func reset() -> void:
 	goal_done = false
 	elapsed = 0.0
 	run_seed = 0
+	busts = 0
 	_since_crime = 999.0
 	_bust_grace = 0.0
 	cash_changed.emit(cash)

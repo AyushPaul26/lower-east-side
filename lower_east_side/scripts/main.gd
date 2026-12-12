@@ -45,6 +45,7 @@ const CopDirector := preload("res://scripts/cop_director.gd")
 const DebugTools := preload("res://scripts/debug_tools.gd")
 const PauseMenu := preload("res://scripts/pause_menu.gd")
 const Waypoint := preload("res://scripts/waypoint.gd")
+const Results := preload("res://scripts/results.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 const AUTOSAVE_SECS := 30.0
@@ -60,6 +61,9 @@ func _ready() -> void:
 	hud = HUD.new()
 	add_child(hud)
 	add_child(PauseMenu.new())
+	var results := Results.new()
+	results.record = _saving
+	add_child(results)
 	if not switches.is_empty():
 		_debug_tools = DebugTools.new()
 		_debug_tools.switches = switches

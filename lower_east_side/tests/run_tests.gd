@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results"]
 
 var _failed := 0
 var _passed := 0
@@ -31,6 +31,7 @@ func _initialize() -> void:
 	await _test_pause()
 	await _test_save()
 	_test_waypoint()
+	_test_results()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -371,3 +372,46 @@ func _test_waypoint() -> void:
 	var turned := Transform3D(Basis(Vector3.UP, PI / 2), Vector3.ZERO)  # now looking down -X
 	_check(is_zero_approx(Waypoint.bearing(turned, Vector3(-10, 0, 0))), "bearing follows the camera's turn")
 	_finished.append("waypoint")
+
+func _test_results() -> void:
+	# #14: busts are counted and saved; the best time is kept and only beaten by a faster run.
+	var gs := _state()
+	gs.bust()
+	gs._process(gs.BUST_GRACE + 0.1)
+	gs.bust()
+	_check(gs.busts == 2, "each bust is counted")
+	var gs2 := _state()
+	gs2.load_save(gs.to_save())
+	_check(gs2.busts == 2, "the bust count is saved")
+	gs2.reset()
+	_check(gs2.busts == 0, "a new run starts with no busts")
+	gs.free()
+	gs2.free()
+	var real_path: String = Settings.path
+	Settings.path = "user://_test_records.cfg"
+	DirAccess.remove_absolute(Settings.path)
+	var state: Node = root.get_node("GameState")
+	var saved := [state.elapsed, state.busts]
+	var results: CanvasLayer = load("res://scripts/results.gd").new()
+	results._build()
+	results.record = false
+	state.elapsed = 300.0
+	results.summary()
+	_check(Settings.best_time() == 0.0, "the autotest and screenshot runs don't record a best time")
+	results.record = true
+	state.elapsed = 300.0
+	_check("new best" in results.summary() and Settings.best_time() == 300.0, "the first finish sets the best time")
+	state.elapsed = 400.0
+	var slower: String = results.summary()
+	_check(not ("new best" in slower) and "Best  5:00" in slower and Settings.best_time() == 300.0, "a slower finish keeps the old best")
+	state.elapsed = 200.0
+	results.summary()
+	_check(Settings.best_time() == 200.0, "a faster finish sets a new best")
+	Settings._values = {}
+	_check(Settings.best_time() == 200.0, "the best time is kept between sessions")
+	results.free()
+	state.elapsed = saved[0]
+	state.busts = saved[1]
+	DirAccess.remove_absolute(Settings.path)
+	Settings.path = real_path
+	_finished.append("results")

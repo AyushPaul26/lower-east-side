@@ -1,5 +1,5 @@
 extends RefCounted
-## Player settings, kept in user://settings.cfg. Use the static functions:
+## Player settings and the best goal time, kept in user://settings.cfg. Use the static functions:
 ##   Settings.get_value("mouse_sensitivity"), Settings.set_value("invert_y", true)
 ## Values are loaded on first use and saved on every change.
 
@@ -44,6 +44,21 @@ static func save_file() -> void:
 	cf.load(path)  # keep any other sections in the file
 	for key in _values:
 		cf.set_value("settings", key, _values[key])
+	cf.save(path)
+
+## Fastest goal time in seconds, or 0 if the goal was never reached. Kept in the
+## same file, in its own [records] section.
+static func best_time() -> float:
+	var cf := ConfigFile.new()
+	if cf.load(path) != OK:
+		return 0.0
+	var v = cf.get_value("records", "best_time", 0.0)
+	return float(v) if typeof(v) in [TYPE_INT, TYPE_FLOAT] else 0.0
+
+static func set_best_time(secs: float) -> void:
+	var cf := ConfigFile.new()
+	cf.load(path)
+	cf.set_value("records", "best_time", secs)
 	cf.save(path)
 
 ## Pushes the settings that are not read on demand (volume) into the engine.

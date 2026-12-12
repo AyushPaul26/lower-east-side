@@ -20,7 +20,7 @@ From that data the game generates:
 - Run the FIND THE QUEEN card game: press E when the card is in the green (yellow pays more). You can't run it while cops are around.
 - Buy the BODEGA for $600. Its register fills while you're out; come back and collect.
 - Heat: Noticed at 25, cops on foot at 50, more cops at 75. It cools off a few seconds after your last crime. Get caught and you lose half your cash.
-- Goal: own the bodega and have $2,000.
+- Goal: own the bodega and have $2,000. A results screen then shows your time, cash, busts and best time (kept in `user://settings.cfg`), and lets you keep playing or start a new run.
 - The run saves to `user://save.json` every 30 seconds and when you quit from the pause menu (Esc), and continues on the next start. Esc > New run starts over. The autotest and screenshot poses never read or write the save.
 
 ## Debug options
