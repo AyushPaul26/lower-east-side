@@ -322,6 +322,32 @@ func _test_pause() -> void:
 	menu._input(esc)
 	_check(not menu.visible, "the pause menu does not open over another paused screen")
 	paused = false
+	# #25: checkboxes are visible on the dark panel, and a focused slider is outlined.
+	var bg := Color(0.05, 0.05, 0.06)
+	var contrast := func(a: Color, b: Color) -> float:
+		var la := a.get_luminance() + 0.05
+		var lb := b.get_luminance() + 0.05
+		return maxf(la, lb) / minf(la, lb)
+	var checks: Array = menu.find_children("*", "CheckBox", true, false)
+	var box_ok: bool = not checks.is_empty()
+	for c in checks:
+		var off: Image = c.get_theme_icon("unchecked").get_image()
+		var on: Image = c.get_theme_icon("checked").get_image()
+		box_ok = box_ok and contrast.call(off.get_pixel(0, 10), bg) >= 3.0 and contrast.call(on.get_pixel(11, 11), bg) >= 3.0 \
+			and off.get_pixel(11, 11).a == 0.0
+	_check(box_ok, "checkbox outlines and checked fill have 3:1 contrast on the panel; unchecked is hollow")
+	menu.open()  # focus needs a visible menu; open() focuses Resume a frame later
+	await process_frame
+	var sliders: Array = menu.find_children("*", "HSlider", true, false)
+	sliders[0].grab_focus()
+	await process_frame
+	var framed: StyleBoxFlat = sliders[0].get_parent().get_theme_stylebox("panel")
+	var focus_shown: bool = framed.border_width_top >= 2 and framed.border_color.get_luminance() > 0.8
+	sliders[0].release_focus()
+	await process_frame
+	framed = sliders[0].get_parent().get_theme_stylebox("panel")
+	_check(focus_shown and framed.border_width_top == 0, "a focused slider gets a white outline, which goes when focus leaves")
+	menu.close()
 	# #19: losing window focus pauses; getting it back does not resume on its own.
 	menu.pause_on_focus_loss = true
 	menu.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)

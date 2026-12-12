@@ -76,12 +76,46 @@ func _add_slider(text: String, key: String, lo: float, hi: float, step: float) -
 	s.step = step
 	s.value = Settings.get_value(key)
 	s.value_changed.connect(func(v): Settings.set_value(key, v))
-	_box.add_child(s)
+	# The default slider shows no focus; frame it like the buttons' focus outline.
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", _frame_style(false))
+	frame.add_child(s)
+	s.focus_entered.connect(func(): frame.add_theme_stylebox_override("panel", _frame_style(true)))
+	s.focus_exited.connect(func(): frame.add_theme_stylebox_override("panel", _frame_style(false)))
+	_box.add_child(frame)
 	return s
+
+## Space around a slider, with a white outline while it has focus.
+static func _frame_style(focused: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0)
+	sb.set_content_margin_all(6)
+	sb.set_corner_radius_all(3)
+	if focused:
+		sb.border_color = Color(1, 1, 1, 0.95)
+		sb.set_border_width_all(2)
+	return sb
+
+## Checkbox icon that reads on the dark panel: a light outlined box, filled when checked.
+static func box_icon(checked: bool) -> ImageTexture:
+	var n := 22
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in n:
+		for x in n:
+			var edge := x < 2 or y < 2 or x >= n - 2 or y >= n - 2
+			var inside := x >= 5 and y >= 5 and x < n - 5 and y < n - 5
+			if edge:
+				img.set_pixel(x, y, Color(0.85, 0.85, 0.85))
+			elif checked and inside:
+				img.set_pixel(x, y, Color(1, 0.85, 0.3))
+	return ImageTexture.create_from_image(img)
 
 func _add_check(text: String, key: String) -> CheckBox:
 	var c := CheckBox.new()
 	c.text = text
+	c.add_theme_icon_override("checked", box_icon(true))
+	c.add_theme_icon_override("unchecked", box_icon(false))
 	c.button_pressed = Settings.get_value(key)
 	c.toggled.connect(func(on): Settings.set_value(key, on))
 	_box.add_child(c)
