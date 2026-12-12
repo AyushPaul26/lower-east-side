@@ -30,6 +30,7 @@ var _placed := {}
 var _can_retry := false
 var _saving := false  # off for the autotest and screenshot poses, which need a clean run
 var _saved_bodega := {}  # bodega state from the save, applied once it is placed
+var _rng := RandomNumberGenerator.new()  # seeded by the run: spawn point and placement
 
 const CarTarget := preload("res://scripts/car_target.gd")
 const Fence := preload("res://scripts/fence.gd")
@@ -53,6 +54,8 @@ const AUTOSAVE_SECS := 30.0
 func _ready() -> void:
 	var switches := DebugTools.read_switches()
 	_saving = not (switches.has("--autotest") or switches.has("--pose") or switches.has("--screenshot"))
+	if switches.has("--continue-check"):
+		DebugTools.begin_continue_check()  # saves to a scratch file, never the player's
 	_start_run()
 	var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if we and Art.apply_sky(we.environment):
@@ -62,7 +65,7 @@ func _ready() -> void:
 	add_child(hud)
 	add_child(PauseMenu.new())
 	var results := Results.new()
-	results.record = _saving
+	results.record = _saving and not switches.has("--continue-check")
 	add_child(results)
 	if not switches.is_empty():
 		_debug_tools = DebugTools.new()
@@ -83,7 +86,8 @@ func _ready() -> void:
 		build_city(text)
 
 ## Continues the saved run if there is one, otherwise starts a new one. Either way
-## the run's seed drives placement, so a continued run finds the bodega where it was.
+## the run's seed drives placement (through _rng only, so nothing else that draws
+## random numbers can move things), and a continued run finds the bodega where it was.
 func _start_run() -> void:
 	randomize()
 	var data := SaveGame.read() if _saving else {}
@@ -95,7 +99,7 @@ func _start_run() -> void:
 		if typeof(data.get("bodega")) == TYPE_DICTIONARY:
 			_saved_bodega = data.bodega
 		print("RUN continued seed=%d cash=%d" % [GameState.run_seed, GameState.cash])
-	seed(GameState.run_seed)
+	_rng.seed = GameState.run_seed
 	if _saving:
 		var t := Timer.new()
 		t.wait_time = AUTOSAVE_SECS
@@ -170,7 +174,7 @@ func build_city(text: String) -> void:
 		return
 	_builder = CityBuilder.new()
 	_builder.build(data, _city)
-	_places = Placement.new(get_world_3d(), _builder.roads, _builder.street_samples)
+	_places = Placement.new(get_world_3d(), _builder.roads, _builder.street_samples, _rng)
 	_cops.places = _places
 	_place_player(_builder.spawn_candidates)
 
@@ -185,7 +189,7 @@ func _place_player(candidates: Array[Vector2]) -> void:
 	var near := candidates.filter(func(p): return p.length() < 90.0)
 	if near.is_empty():
 		near = candidates
-	var best: Vector2 = near[randi() % near.size()] if not near.is_empty() else Vector2.ZERO
+	var best: Vector2 = near[_rng.randi() % near.size()] if not near.is_empty() else Vector2.ZERO
 	_player.global_position = Vector3(best.x, 2.0, best.y)
 	_spawn_xz = best
 
@@ -211,7 +215,7 @@ func _snap_spawn_to_sidewalk() -> void:
 				options.append(r)
 	var best = null
 	if not options.is_empty():
-		best = options[randi() % options.size()]
+		best = options[_rng.randi() % options.size()]
 	if best != null:
 		_spawn_xz = best[0]
 		_player.global_position = Vector3(_spawn_xz.x, 0.3, _spawn_xz.y)
@@ -269,7 +273,6 @@ func _spawn_gameplay() -> void:
 	placed["cars"] = cars
 	if placed.has("bodega") and not _saved_bodega.is_empty():
 		placed.bodega.restore(_saved_bodega.get("owned") == true, SaveGame.num(_saved_bodega, "register"))
-	randomize()  # the seed only fixes placement; loot and card speeds stay random
 	print("GAMEPLAY_SPAWNED bodega=%s cards=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("cards"), placed.has("fence"), cars.size()])
 	_placed = placed
 	var waypoint := Waypoint.new()

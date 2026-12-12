@@ -7,9 +7,11 @@ var world: World3D
 var roads  # road_grid.gd
 var street_samples: Array = []  # [{p: Vector2, dir: Vector2, w: float}]
 var origin := Vector2.ZERO  # distances in pick() and pick_parking() are measured from here
+var rng: RandomNumberGenerator  # its own generator, so a run's seed alone decides where things go
 
-func _init(world_3d: World3D, road_grid, samples: Array) -> void:
+func _init(world_3d: World3D, road_grid, samples: Array, random: RandomNumberGenerator = null) -> void:
 	world = world_3d
+	rng = random if random else RandomNumberGenerator.new()
 	roads = road_grid
 	street_samples = samples
 
@@ -85,7 +87,7 @@ func pick(min_d: float, max_d: float, used: Array, spacing: float, gap: float, m
 	if cands.is_empty():
 		return null
 	cands.sort_custom(func(a, b): return a[0] < b[0])
-	var c = cands[randi() % min(cands.size(), 4)]
+	var c = cands[rng.randi() % min(cands.size(), 4)]
 	used.append(c[1])
 	return c
 
@@ -107,6 +109,6 @@ func pick_parking(min_d: float, max_d: float, used: Array, spacing: float, side:
 			cands.append([d, p, s.dir])
 	if cands.is_empty():
 		return null
-	var c = cands[randi() % cands.size()]
+	var c = cands[rng.randi() % cands.size()]
 	used.append(c[1])
 	return [c[1], c[2]]

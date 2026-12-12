@@ -37,3 +37,6 @@ jobs:
 
       - name: Autotest (full game loop)
         run: timeout 300 godot --headless --path lower_east_side -- --autotest
+
+      - name: Continue check (save, restart, same run)
+        run: timeout 300 godot --headless --path lower_east_side -- --continue-check

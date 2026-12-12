@@ -1,11 +1,20 @@
 extends Node
 ## Debug-only hooks, driven by command-line switches after `--`:
 ##   --autotest           play through the loop headless and exit 1 on any failure
+##   --continue-check     buy the bodega, save, restart the scene from the save and
+##                        check the bodega comes back in the same place (exit 1 if not)
 ##   --pose=edge|traffic|cards   stand somewhere useful for a screenshot
 ##   --screenshot=out.png save a frame and quit
 ##   SIGNPROBE=<n> (env)  stand in front of shop sign n
 ## main.gd adds this node only when read_switches() finds something, and
 ## read_switches() finds nothing in release builds, so exported games ignore them.
+
+const SaveGame := preload("res://scripts/save_game.gd")
+const CONTINUE_SAVE := "user://_continue_check.json"
+
+## What the first --continue-check pass saved. A static var outlives the scene
+## reload, so the second pass can compare against it.
+static var _continue_expect := {}
 
 var switches := {}
 var player: CharacterBody3D
@@ -74,6 +83,8 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 			player.face_yaw(atan2(-look.x, -look.z) + 0.25)
 	if switches.has("--autotest"):
 		_autotest()
+	if switches.has("--continue-check"):
+		_continue_check()
 	if switches.get("--pose") == "cards" and placed.has("cards"):
 		GameState.add_cash(410)
 		GameState.add_heat(30)
@@ -90,6 +101,50 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 		if switches.has("--screenshot"):
 			get_viewport().get_texture().get_image().save_png(switches["--screenshot"])
 			get_tree().quit()
+
+# ---------------------------------------------------------------- continue check
+
+## Called by main.gd before it reads the save: point it at a scratch file, and
+## start the first pass from a new run.
+static func begin_continue_check() -> void:
+	SaveGame.path = CONTINUE_SAVE
+	if _continue_expect.is_empty():
+		SaveGame.erase()
+
+func _continue_check() -> void:
+	var biz = _placed.get("bodega")
+	_check(biz != null, "the bodega was placed")
+	if biz == null:
+		_finish_continue_check()
+		return
+	if _continue_expect.is_empty():
+		# First pass: buy the bodega, put something in the register, save, restart.
+		GameState.add_cash(biz.price + 123)
+		biz.use(player)
+		biz.register = 75
+		get_parent().save_run()
+		_continue_expect = {"pos": biz.global_position, "register": 75, "cash": GameState.cash}
+		print("CONTINUE saved bodega at %s, cash %d" % [biz.global_position, GameState.cash])
+		_check(biz.owned and FileAccess.file_exists(SaveGame.path), "the run with an owned bodega was saved")
+		if not _failures.is_empty():
+			_finish_continue_check()
+			return
+		get_tree().reload_current_scene.call_deferred()
+		return
+	# Second pass: the scene was rebuilt from the save.
+	var want: Dictionary = _continue_expect
+	print("CONTINUE restored bodega at %s, cash %d" % [biz.global_position, GameState.cash])
+	_check(biz.global_position.is_equal_approx(want.pos), "the bodega is back where it was (%s, saved %s)" % [biz.global_position, want.pos])
+	_check(biz.owned and GameState.owned.has(biz.business_name), "the bodega is still owned")
+	_check(biz.register == want.register, "the register is restored (%d, saved %d)" % [biz.register, want.register])
+	_check(GameState.cash == want.cash, "the cash is restored (%d, saved %d)" % [GameState.cash, want.cash])
+	_finish_continue_check()
+
+func _finish_continue_check() -> void:
+	SaveGame.erase()
+	_continue_expect = {}
+	print("CONTINUE_CHECK %s: %d failure(s)" % ["FAILED" if _failures.size() > 0 else "PASSED", _failures.size()])
+	get_tree().quit(1 if _failures.size() > 0 else 0)
 
 # ---------------------------------------------------------------- autotest
 
