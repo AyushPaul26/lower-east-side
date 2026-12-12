@@ -65,7 +65,7 @@ func _build() -> void:
 	about.custom_minimum_size = Vector2(592, 0)
 	_box.add_child(about)
 
-## Adds a button to the end of the panel. Other scripts use this for their own entries.
+## Adds a button to the end of the panel.
 func add_button(text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
