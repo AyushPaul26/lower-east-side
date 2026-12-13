@@ -133,8 +133,10 @@ func _continue_check() -> void:
 		GameState.add_cash(biz.price + 123)
 		biz.use(player)
 		biz.register = 75
+		player.carry("phone")
+		GameState.add_heat(20.0)  # below Wanted, so no cops come for the restored run
 		get_parent().save_run()
-		_continue_expect = {"pos": biz.global_position, "register": 75, "cash": GameState.cash}
+		_continue_expect = {"pos": biz.global_position, "register": 75, "cash": GameState.cash, "heat": GameState.heat}
 		print("CONTINUE saved bodega at %s, cash %d" % [biz.global_position, GameState.cash])
 		_check(biz.owned and FileAccess.file_exists(SaveGame.path), "the run with an owned bodega was saved")
 		if not _failures.is_empty():
@@ -149,6 +151,8 @@ func _continue_check() -> void:
 	_check(biz.owned and GameState.owned.has(biz.business_name), "the bodega is still owned")
 	_check(biz.register == want.register, "the register is restored (%d, saved %d)" % [biz.register, want.register])
 	_check(GameState.cash == want.cash, "the cash is restored (%d, saved %d)" % [GameState.cash, want.cash])
+	_check(player.carrying == "phone", "the carried goods are restored (%s)" % player.carrying)
+	_check(GameState.heat > 0.0 and GameState.heat <= want.heat, "the heat is restored (%.1f, saved %.1f)" % [GameState.heat, want.heat])
 	_finish_continue_check()
 
 func _finish_continue_check() -> void:

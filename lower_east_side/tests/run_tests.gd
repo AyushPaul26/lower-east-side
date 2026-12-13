@@ -390,6 +390,23 @@ func _test_save() -> void:
 	_check(gs2.cash == 1234 and gs2.owned.has("BODEGA") and gs2.run_seed == 98765 and gs2.elapsed == 321.5,
 		"cash, businesses, seed and time come back after a restart")
 	_check(SaveGame.num(back.bodega, "register") == 150 and back.bodega.owned == true, "the bodega's register comes back")
+	# #37: heat and the goods in your hands survive a continue.
+	var heated := _state()
+	heated.add_heat(62.5)
+	var hot: Dictionary = heated.to_save()
+	heated.free()
+	var cooled := _state()
+	cooled.load_save(hot)
+	_check(cooled.heat == 62.5 and cooled.heat_level() == 2, "heat comes back after a restart")
+	cooled.load_save({"heat": 500})
+	_check(cooled.heat == 100.0, "saved heat is clamped to 100")
+	cooled.load_save({"heat": "hot"})
+	_check(cooled.heat == 0.0, "a bad heat value loads as calm")
+	cooled.free()
+	var MainScript = load("res://scripts/main.gd")
+	_check(MainScript.saved_item({"carrying": "laptop bag"}) == "laptop bag", "the carried item comes back")
+	_check(MainScript.saved_item({}) == "" and MainScript.saved_item({"carrying": 7}) == "", "a save with no item loads empty-handed")
+	_check(MainScript.saved_item({"carrying": "gold bar"}) == "", "an item the fence doesn't buy is dropped")
 	# #20: a crash after the old save was deleted but before the new one was renamed
 	# into place leaves only the temp file; it still loads, and erase() clears it.
 	DirAccess.rename_absolute(SaveGame.path, SaveGame.path + ".tmp")

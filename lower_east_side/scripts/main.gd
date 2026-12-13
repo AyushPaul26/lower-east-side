@@ -31,6 +31,7 @@ var _placed := {}
 var _can_retry := false
 var _saving := false  # off for the autotest and screenshot poses, which need a clean run
 var _saved_bodega := {}  # bodega state from the save, applied once it is placed
+var _saved_item := ""  # goods the player was carrying when the run was saved
 var _rng := RandomNumberGenerator.new()  # seeded by the run: spawn point and placement
 
 const CarTarget := preload("res://scripts/car_target.gd")
@@ -111,6 +112,7 @@ func _start_run() -> void:
 		GameState.load_save(data)
 		if typeof(data.get("bodega")) == TYPE_DICTIONARY:
 			_saved_bodega = data.bodega
+		_saved_item = saved_item(data)
 		print("RUN continued seed=%d cash=%d" % [GameState.run_seed, GameState.cash])
 	_rng.seed = GameState.run_seed
 	if _saving:
@@ -126,8 +128,14 @@ func save_run() -> void:
 		return
 	var data := GameState.to_save()
 	data["bodega"] = {"owned": _placed.bodega.owned, "register": _placed.bodega.register}
+	data["carrying"] = _player.carrying
 	if not SaveGame.write(data):
 		push_warning("Could not save the run to %s" % SaveGame.path)
+
+## The goods the player carried in a save, or "" if none or not something the fence buys.
+static func saved_item(d: Dictionary) -> String:
+	var item = d.get("carrying")
+	return item if typeof(item) == TYPE_STRING and Fence.PRICES.has(item) else ""
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -266,6 +274,8 @@ func _spawn_gameplay() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	_snap_spawn_to_sidewalk()
+	if _saved_item != "":
+		_player.carry(_saved_item)
 	_places.origin = _spawn_xz
 	var used: Array = [_spawn_xz]
 	var placed := {}

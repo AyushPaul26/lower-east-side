@@ -100,7 +100,7 @@ The map ships with the repo, so the game runs offline. If `data/les.json` is mis
 | Pause, settings, quit | Esc | Start |
 | Fullscreen | F11 | |
 
-The run saves every 30 seconds and when you quit, and picks up where you left off next time. Esc > New run starts over. The game also pauses when its window loses focus.
+The run saves every 30 seconds and when you quit, and picks up where you left off next time, down to the goods in your hands and your heat. Esc > New run starts over. The game also pauses when its window loses focus.
 
 <a id="how-it-works"></a>
 

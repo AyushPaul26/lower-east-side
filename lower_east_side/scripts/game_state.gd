@@ -81,7 +81,7 @@ func heat_level() -> int:
 ## What GameState keeps in the save file.
 func to_save() -> Dictionary:
 	return {"cash": cash, "owned": owned.keys(), "goal_done": goal_done,
-		"elapsed": elapsed, "busts": busts, "seed": run_seed}
+		"elapsed": elapsed, "busts": busts, "seed": run_seed, "heat": heat}
 
 ## Restores a run from SaveGame.read(). Bad or missing fields keep their defaults.
 func load_save(d: Dictionary) -> void:
@@ -96,7 +96,14 @@ func load_save(d: Dictionary) -> void:
 	elapsed = maxf(float(secs), 0.0) if typeof(secs) in [TYPE_INT, TYPE_FLOAT] else 0.0
 	run_seed = SaveGame.num(d, "seed")
 	busts = maxi(SaveGame.num(d, "busts"), 0)
+	# Heat comes back too, so quitting isn't a way to shake the cops. It waits the
+	# usual delay before cooling, as if the last crime had just happened.
+	var h = d.get("heat")
+	heat = clampf(float(h), 0.0, 100.0) if typeof(h) in [TYPE_INT, TYPE_FLOAT] else 0.0
+	if heat > 0.0:
+		_since_crime = 0.0
 	cash_changed.emit(cash)
+	heat_changed.emit(heat)
 
 ## Back to a fresh run: no cash, no heat, nothing owned.
 func reset() -> void:

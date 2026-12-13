@@ -27,7 +27,7 @@ From that data the game generates:
 ## Debug options
 
 - `godot --path . -- --autotest` runs a scripted pass through the whole loop, checks each step, and exits with code 1 if any check fails. Unit tests: `godot --headless --path . --script res://tests/run_tests.gd`.
-- `godot --path . -- --continue-check` buys the bodega, saves to a scratch file, restarts the scene from that save and checks the bodega, register and cash come back the same. CI runs it after the autotest.
+- `godot --path . -- --continue-check` buys the bodega, saves to a scratch file, restarts the scene from that save and checks the bodega, register, cash, carried goods and heat come back the same. CI runs it after the autotest.
 - `godot --path . -- --screenshot=out.png` saves a frame and quits. Add `--pose=cards` to frame the card game, `--pose=traffic` to frame a moving car, or `--pose=edge` to look out over the east map edge.
 - Set the environment variable `SIGNPROBE=<n>` to spawn facing shop sign number n.
 
