@@ -240,6 +240,15 @@ func _autotest() -> void:
 		log.call("sold")
 		_check(p.carrying == "" and GameState.cash > cash_before, "the fence buys the item")
 	_calm_down()
+	# #52: the fence pays double for the item it wants right now.
+	var want: String = _placed.fence.wanted()
+	p.carry(want)
+	p.global_position = _placed.fence.global_position + Vector3(0, 0.5, 0)
+	await get_tree().create_timer(0.3).timeout
+	log.call("fence prompt with the wanted item: " + _placed.fence.prompt(p))
+	var cash_want := GameState.cash
+	_placed.fence.use(p)
+	_check(GameState.cash == cash_want + _placed.fence.PRICES[want] * 2, "the fence pays double for the wanted %s" % want)
 	# #50: an alarm car gives pricier goods and much more heat.
 	var alarm_car = _placed.cars[3] if _placed.cars.size() > 3 else null
 	if alarm_car:

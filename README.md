@@ -63,7 +63,7 @@ You start with nothing. **Own a business and bank $2,000 to win.**
 | Hustle | How it works | Pays |
 |---|---|---|
 | **Car break-ins** | Walk up to a parked car and press E. You come away with a stereo, a laptop bag, a phone, a GPS unit or a sunglasses case. The car is back 75 seconds later. About one car in four has a blinking red alarm light: it gives a laptop bag or a phone, but the alarm adds more than twice the heat. | Loot to sell |
-| **The fence** | Sell whatever you're carrying, no questions asked. He's a long walk from where you start. | $60 to $220 an item |
+| **The fence** | Sell whatever you're carrying, no questions asked. He's a long walk from where you start. Every 3 minutes he asks for one item and pays double for it; his prompt says which. | $60 to $440 an item |
 | **Find the Queen** | A street card game with a timing bar. Green wins, yellow wins big, anything else loses. The dealer won't play while the cops are after you. | $55, or $90 on yellow |
 | **Street dice** | A dice game on a stoop. Pick a stake of $25, $50 or $100, then roll two dice: 7 or 11 wins, 2, 3 or 12 loses, and any other total is the point, rolled again until it comes back (win) or a 7 (lose). Win or lose, it draws heat, and nobody plays while the cops are after you. | Your stake, or you lose it |
 | **The bodega** | Buy it for $600. The register fills by $25 every 5 seconds, up to $400. Come back and collect. | Steady income |
@@ -147,7 +147,7 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
 
 ```sh
-# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
 # Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal) and checks every step

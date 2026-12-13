@@ -115,6 +115,8 @@ func _process(_delta: float) -> void:
 	var what := "BREAK INTO A CAR"
 	if target == "fence":
 		what = "SELL AT THE FENCE"
+		if node.has_method("wanted") and player.carrying == node.wanted():
+			what += " (WANTED)"
 	elif target in ["bodega", "laundromat", "pizzeria"]:
 		var biz = places[target]
 		what = ("COLLECT AT THE %s" if biz.owned else "BUY THE %s") % biz.business_name

@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted"]
 
 var _failed := 0
 var _passed := 0
@@ -51,6 +51,7 @@ func _initialize() -> void:
 	_test_pizzeria()
 	await _test_car_alarm()
 	await _test_lay_low()
+	await _test_fence_wanted()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1168,10 +1169,11 @@ func _test_car_fence() -> void:
 		player.carrying = it
 		var before: int = state.cash
 		fence.use(player)
-		if state.cash - before != prices[it] or player.carrying != "":
+		var expect: int = prices[it] * (2 if it == fence.wanted() else 1)  # #52: the wanted item pays double
+		if state.cash - before != expect or player.carrying != "":
 			paid_ok = false
 			printerr("  the fence paid $%d for %s" % [state.cash - before, it])
-	_check(paid_ok, "the fence pays its listed price for each item and $80 for anything else")
+	_check(paid_ok, "the fence pays its listed price (double for the wanted item) and $80 for anything else")
 	_check(car.LOOT.all(func(it): return fence.PRICES.has(it)), "the fence lists a price for everything a car can give")
 	state.cash = saved[0]
 	state.heat = saved[1]
@@ -1362,3 +1364,63 @@ func _test_lay_low() -> void:
 	for n in [biz, near_cop, far_cop, player]:
 		n.free()
 	_finished.append("lay_low")
+
+func _test_fence_wanted() -> void:
+	# #52: the fence asks for one item at a time and pays double for it.
+	var FenceScript = load("res://scripts/fence.gd")
+	_check(FenceScript.wanted_for(4242, 3) == FenceScript.wanted_for(4242, 3), "the wanted item depends only on the seed and the time slot")
+	var seen := {}
+	var all_listed := true
+	var repeats := 0
+	for slot in 40:
+		var it: String = FenceScript.wanted_for(99, slot)
+		seen[it] = true
+		all_listed = all_listed and FenceScript.PRICES.has(it)
+		if slot > 0 and it == FenceScript.wanted_for(99, slot - 1):
+			repeats += 1
+	_check(all_listed, "the fence only asks for goods it buys")
+	_check(seen.size() == FenceScript.PRICES.size(), "over a long run every item gets asked for (%d of %d)" % [seen.size(), FenceScript.PRICES.size()])
+	_check(repeats == 0, "the wanted item changes when the slot changes")
+	var state: Node = root.get_node("GameState")
+	var saved := [state.cash, state.elapsed, state.run_seed, state.goods_sold]
+	var fake := GDScript.new()
+	fake.source_code = "extends Node\nvar carrying := \"\"\nfunc carry(item: String) -> void:\n\tcarrying = item\n"
+	fake.reload()
+	var player: Node = fake.new()
+	var fence: Node3D = FenceScript.new()
+	root.add_child(player)
+	root.add_child(fence)
+	await process_frame
+	state.run_seed = 99
+	state.elapsed = 10.0
+	var want: String = fence.wanted()
+	_check(want == FenceScript.wanted_for(99, 0), "in the first slot the fence wants the slot-0 item")
+	_check(want in fence.prompt(player), "empty-handed, the fence says what it wants")
+	player.carrying = want
+	_check("wanted" in fence.prompt(player), "carrying the wanted item, the prompt says so")
+	var before: int = state.cash
+	fence.use(player)
+	_check(state.cash - before == FenceScript.PRICES[want] * 2, "the wanted item sells for double")
+	var other: String = FenceScript.PRICES.keys().filter(func(k): return k != want)[0]
+	player.carrying = other
+	before = state.cash
+	fence.use(player)
+	_check(state.cash - before == FenceScript.PRICES[other], "other goods sell at the usual price")
+	var told: Array[String] = []
+	var listen := func(t: String):
+		if "fence" in t.to_lower():
+			told.append(t)
+	state.toast.connect(listen)
+	fence._process(0.1)
+	_check(told.is_empty(), "no toast while the wanted item stays the same")
+	state.elapsed = fence.WANTED_EVERY + 1.0
+	fence._process(0.1)
+	_check(told.size() == 1 and FenceScript.wanted_for(99, 1) in told[0], "a toast names the new wanted item when it changes")
+	state.toast.disconnect(listen)
+	state.cash = saved[0]
+	state.elapsed = saved[1]
+	state.run_seed = saved[2]
+	state.goods_sold = saved[3]
+	player.free()
+	fence.free()
+	_finished.append("fence_wanted")

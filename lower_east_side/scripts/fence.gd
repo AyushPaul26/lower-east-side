@@ -3,6 +3,28 @@ extends Interactable
 
 const Controls := preload("res://scripts/controls.gd")
 const PRICES := {"car stereo": 140, "laptop bag": 220, "GPS unit": 90, "sunglasses case": 60, "phone": 160}
+# Every few minutes of play the fence asks for one item and pays double for it.
+const WANTED_EVERY := 180.0  # seconds of play per wanted item
+
+var _slot := -1  # the time slot whose wanted item was last announced
+
+## The item wanted in a time slot, from the run seed alone. Play time and the seed
+## are both saved, so a continued run asks for the same thing. Each slot steps one
+## to four places along the list from the last, so the same item never comes twice
+## in a row.
+static func wanted_for(seed: int, slot: int) -> String:
+	var items := PRICES.keys()
+	var i: int = abs(hash([seed, "fence"])) % items.size()
+	for k in range(1, slot + 1):
+		i = (i + 1 + abs(hash([seed, "fence", k])) % (items.size() - 1)) % items.size()
+	return items[i]
+
+## What the fence wants right now.
+func wanted() -> String:
+	return wanted_for(GameState.run_seed, _slot_now())
+
+func _slot_now() -> int:
+	return int(GameState.elapsed / WANTED_EVERY)
 
 func _ready() -> void:
 	setup("FENCE\nbuys stolen goods", Color(0.85, 0.7, 0.15), Vector3(1.2, 2.2, 1.2))
@@ -20,8 +42,9 @@ func _ready() -> void:
 
 func prompt(player) -> String:
 	if player.carrying == "":
-		return "The fence only buys goods. Hit some cars."
-	return "%s: Sell %s ($%d)" % [Controls.use_key(), player.carrying, _price(player.carrying)]
+		return "The fence wants a %s: double money. Hit some cars." % wanted()
+	var hot := ", wanted!" if player.carrying == wanted() else ""
+	return "%s: Sell %s ($%d%s)" % [Controls.use_key(), player.carrying, _price(player.carrying), hot]
 
 func use(player) -> void:
 	if player.carrying == "":
@@ -32,4 +55,13 @@ func use(player) -> void:
 	GameState.add_cash(_price(item), "sold " + item)
 
 func _price(item: String) -> int:
-	return PRICES.get(item, 80)
+	var base: int = PRICES.get(item, 80)
+	return base * 2 if item == wanted() else base
+
+func _process(_delta: float) -> void:
+	var slot := _slot_now()
+	if slot == _slot:
+		return
+	if _slot >= 0:  # the first item is in the prompt; only announce changes
+		GameState.toast.emit("The fence is asking for a %s now: double money." % wanted())
+	_slot = slot
