@@ -66,6 +66,7 @@ You start with nothing. **Own a business and bank $2,000 to win.**
 | **The fence** | Sell whatever you're carrying, no questions asked. He's a long walk from where you start. | $60 to $220 an item |
 | **Find the Queen** | A street card game with a timing bar. Green wins, yellow wins big, anything else loses. The dealer won't play while the cops are after you. | $55, or $90 on yellow |
 | **The bodega** | Buy it for $600. The register fills by $25 every 5 seconds, up to $400. Come back and collect. | Steady income |
+| **The laundromat** | Buy it for $1,500 once the bodega is yours. The register fills by $40 every 5 seconds, up to $600. | Bigger income |
 
 ### Heat
 
@@ -110,7 +111,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 
 - **591 buildings** are extruded from their real footprints, at their mapped height, or 4 to 6 floors when the height isn't mapped.
 - **Streets** are laid at their real widths, with lane markings, and a ring of backdrop blocks closes off the edge of the map.
-- **Gameplay is placed by searching the map**, not by hand. The bodega, card table and fence go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
+- **Gameplay is placed by searching the map**, not by hand. The bodega, laundromat, card table and fence go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
 - **Every run is different.** You start on a random sidewalk near the middle of the map, and everything else is placed around you.
 
 | Script | Job |
@@ -124,7 +125,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts and the goal |
 | [`player.gd`](lower_east_side/scripts/player.gd) | Movement, camera and controller bindings |
 | [`hud.gd`](lower_east_side/scripts/hud.gd) | Cash, heat, prompts and the card game's timing bar |
-| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence, the bodega or a car to break into |
+| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence, a business or a car to break into |
 | [`pause_menu.gd`](lower_east_side/scripts/pause_menu.gd) | Pause menu and settings |
 | [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings and the best time, kept in `settings.cfg` |
 | [`save_game.gd`](lower_east_side/scripts/save_game.gd) | Saving and continuing a run |
@@ -170,6 +171,7 @@ There are more debug switches, such as screenshot poses, in [`lower_east_side/RE
 - [x] A waypoint to the fence and the bodega
 - [x] Results screen and new run
 - [ ] Street dice
+- [x] A second business: the laundromat
 - [ ] More businesses to own
 
 <a id="contributing"></a>

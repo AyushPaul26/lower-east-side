@@ -133,6 +133,12 @@ func _continue_check() -> void:
 		GameState.add_cash(biz.price + 123)
 		biz.use(player)
 		biz.register = 75
+		var lm = _placed.get("laundromat")
+		if lm:
+			GameState.add_cash(lm.price)
+			lm.restore(true, 0)
+			GameState.add_business(lm.business_name)
+			lm.register = 210
 		player.carry("phone")
 		GameState.add_heat(20.0)  # below Wanted, so no cops come for the restored run
 		get_parent().save_run()
@@ -150,6 +156,9 @@ func _continue_check() -> void:
 	_check(biz.global_position.is_equal_approx(want.pos), "the bodega is back where it was (%s, saved %s)" % [biz.global_position, want.pos])
 	_check(biz.owned and GameState.owned.has(biz.business_name), "the bodega is still owned")
 	_check(biz.register == want.register, "the register is restored (%d, saved %d)" % [biz.register, want.register])
+	var lm2 = _placed.get("laundromat")
+	_check(lm2 != null and lm2.owned and lm2.register == 210 and GameState.owned.has("LAUNDROMAT"),
+		"the laundromat is still owned with its register")
 	_check(GameState.cash == want.cash, "the cash is restored (%d, saved %d)" % [GameState.cash, want.cash])
 	_check(player.carrying == "phone", "the carried goods are restored (%s)" % player.carrying)
 	_check(GameState.heat > 0.0 and GameState.heat <= want.heat, "the heat is restored (%.1f, saved %.1f)" % [GameState.heat, want.heat])
@@ -188,7 +197,7 @@ func _autotest() -> void:
 	var tcars := get_tree().get_nodes_in_group("traffic")
 	var t0 := tcars.map(func(c): return c.global_position)
 	var turns0 := tcars.map(func(c): return c.path)
-	for key in ["bodega", "cards", "fence"]:
+	for key in ["bodega", "laundromat", "cards", "fence"]:
 		_check(_placed.has(key), "%s was placed" % key)
 		if not _placed.has(key):
 			_finish_autotest()
@@ -263,6 +272,19 @@ func _autotest() -> void:
 	_placed.bodega.use(p)
 	log.call("collected")
 	_check(GameState.cash == cash_collect + takings and _placed.bodega.register == 0, "collecting moves the register into cash")
+	var laundromat = _placed.get("laundromat")
+	if laundromat:
+		GameState.add_cash(maxi(laundromat.price - GameState.cash, 0))
+		await get_tree().create_timer(0.1).timeout
+		var lwp := get_tree().get_first_node_in_group("waypoint")
+		_check(lwp != null and lwp.target == "laundromat", "with the bodega owned, the waypoint points to the laundromat")
+		p.global_position = laundromat.global_position + Vector3(0, 0.5, 0)
+		await get_tree().create_timer(0.3).timeout
+		log.call("laundromat prompt: " + laundromat.prompt(p))
+		var cash_l := GameState.cash
+		laundromat.use(p)
+		_check(laundromat.owned and GameState.cash == cash_l - laundromat.price and GameState.owned.has("LAUNDROMAT"),
+			"buying the laundromat costs its price")
 	var moved := []
 	var changed := 0
 	for i in tcars.size():

@@ -407,6 +407,13 @@ func _test_save() -> void:
 	_check(MainScript.saved_item({"carrying": "laptop bag"}) == "laptop bag", "the carried item comes back")
 	_check(MainScript.saved_item({}) == "" and MainScript.saved_item({"carrying": 7}) == "", "a save with no item loads empty-handed")
 	_check(MainScript.saved_item({"carrying": "gold bar"}) == "", "an item the fence doesn't buy is dropped")
+	# #36: every business's state is saved; an old save with only the bodega still loads.
+	var both := {"bodega": {"owned": true, "register": 150}, "laundromat": {"owned": true, "register": 320}}
+	_check(MainScript.saved_businesses({"businesses": both}) == both, "every business comes back from a save")
+	_check(MainScript.saved_businesses({"bodega": {"owned": true, "register": 150}}) == {"bodega": {"owned": true, "register": 150}},
+		"an older save with only the bodega still loads")
+	_check(MainScript.saved_businesses({"businesses": {"laundromat": "yes", "bodega": 3}}).is_empty() and MainScript.saved_businesses({"businesses": []}).is_empty(),
+		"wrong-typed business entries are ignored")
 	# #20: a crash after the old save was deleted but before the new one was renamed
 	# into place leaves only the temp file; it still loads, and erase() clears it.
 	DirAccess.rename_absolute(SaveGame.path, SaveGame.path + ".tmp")
@@ -459,6 +466,15 @@ func _test_waypoint() -> void:
 	_check(Waypoint.choose("phone", 0, false, 600, 0, true) == "fence", "goods still point to the fence")
 	_check(Waypoint.choose("", 600, false, 600, 0, true) == "bodega", "a bodega you can buy still comes first")
 	_check(Waypoint.choose("", 5000, true, 600, 0, true) == "", "with the bodega's price in hand, cars aren't worth pointing to")
+	# #36: the laundromat is next once the bodega is yours.
+	var laundry := {"owned": false, "price": 1500, "register": 0}
+	_check(Waypoint.choose("", 1500, true, 600, 0, true, laundry) == "laundromat", "with the bodega owned and the cash in hand, point to the laundromat")
+	_check(Waypoint.choose("", 1500, false, 600, 0, true, laundry) == "bodega", "the bodega is bought first")
+	_check(Waypoint.choose("", 1000, true, 600, 0, false, laundry) == "", "not enough for the laundromat: no waypoint")
+	_check(Waypoint.choose("", 0, true, 600, 0, false, {"owned": true, "price": 1500, "register": Waypoint.COLLECT_AT}) == "laundromat",
+		"a laundromat register worth collecting points to it")
+	_check(Waypoint.choose("", 0, true, 600, Waypoint.COLLECT_AT, false, {"owned": true, "price": 1500, "register": 500}) == "bodega",
+		"the bodega's register comes before the laundromat's")
 	var FakeCar := GDScript.new()  # stands in for car_target.gd: a position and a looted flag
 	FakeCar.source_code = "extends Node3D\nvar looted := false\n"
 	FakeCar.reload()

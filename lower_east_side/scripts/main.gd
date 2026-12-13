@@ -30,7 +30,7 @@ var _spawn_xz := Vector2.ZERO
 var _placed := {}
 var _can_retry := false
 var _saving := false  # off for the autotest and screenshot poses, which need a clean run
-var _saved_bodega := {}  # bodega state from the save, applied once it is placed
+var _saved_businesses := {}  # "bodega"/"laundromat" -> state from the save, applied once placed
 var _saved_item := ""  # goods the player was carrying when the run was saved
 var _rng := RandomNumberGenerator.new()  # seeded by the run: spawn point and placement
 
@@ -52,6 +52,7 @@ const Results := preload("res://scripts/results.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 const AUTOSAVE_SECS := 30.0
+const BUSINESSES := ["bodega", "laundromat"]  # keys in _placed and in the save
 const UI_BASE := Vector2(1600, 900)  # the window size the HUD and menus are laid out for
 
 func _ready() -> void:
@@ -110,8 +111,7 @@ func _start_run() -> void:
 		GameState.run_seed = randi()
 	else:
 		GameState.load_save(data)
-		if typeof(data.get("bodega")) == TYPE_DICTIONARY:
-			_saved_bodega = data.bodega
+		_saved_businesses = saved_businesses(data)
 		_saved_item = saved_item(data)
 		print("RUN continued seed=%d cash=%d" % [GameState.run_seed, GameState.cash])
 	_rng.seed = GameState.run_seed
@@ -127,10 +127,26 @@ func save_run() -> void:
 	if not _saving or not _placed.has("bodega"):
 		return
 	var data := GameState.to_save()
-	data["bodega"] = {"owned": _placed.bodega.owned, "register": _placed.bodega.register}
+	var businesses := {}
+	for key in BUSINESSES:
+		if _placed.has(key):
+			businesses[key] = {"owned": _placed[key].owned, "register": _placed[key].register}
+	data["businesses"] = businesses
 	data["carrying"] = _player.carrying
 	if not SaveGame.write(data):
 		push_warning("Could not save the run to %s" % SaveGame.path)
+
+## Each business's saved state ({"owned", "register"}) by key. Saves from before
+## the laundromat kept only the bodega, under "bodega"; they still load.
+static func saved_businesses(d: Dictionary) -> Dictionary:
+	var src = d.get("businesses")
+	if typeof(src) != TYPE_DICTIONARY:
+		src = {"bodega": d.get("bodega")}
+	var out := {}
+	for key in BUSINESSES:
+		if typeof(src.get(key)) == TYPE_DICTIONARY:
+			out[key] = src[key]
+	return out
 
 ## The goods the player carried in a save, or "" if none or not something the fence buys.
 static func saved_item(d: Dictionary) -> String:
@@ -307,9 +323,26 @@ func _spawn_gameplay() -> void:
 		car.rotation.y = -atan2(k[1].y, k[1].x) + PI / 2  # length along the street
 		cars.append(car)
 	placed["cars"] = cars
-	if placed.has("bodega") and not _saved_bodega.is_empty():
-		placed.bodega.restore(_saved_bodega.get("owned") == true, SaveGame.num(_saved_bodega, "register"))
-	print("GAMEPLAY_SPAWNED bodega=%s cards=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("cards"), placed.has("fence"), cars.size()])
+	# Placed last, so the places drawn before it stay where a run's seed put them
+	# in saves from before the laundromat existed.
+	var l = _places.pick(30, 160, used, 25, 0.5, 3)
+	if l:
+		var laundromat := Business.new()
+		laundromat.business_name = "LAUNDROMAT"
+		laundromat.price = 1500
+		laundromat.income = 40
+		laundromat.register_cap = 600
+		laundromat.front_title = "LAUNDROMAT"
+		laundromat.awning = Color(0.2, 0.45, 0.75)
+		laundromat.board = Color(0.08, 0.18, 0.38)
+		laundromat.stand = false
+		_place(laundromat, l[1], l[3])
+		placed["laundromat"] = laundromat
+	for key in BUSINESSES:
+		if placed.has(key) and _saved_businesses.has(key):
+			var st: Dictionary = _saved_businesses[key]
+			placed[key].restore(st.get("owned") == true, SaveGame.num(st, "register"))
+	print("GAMEPLAY_SPAWNED bodega=%s laundromat=%s cards=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("laundromat"), placed.has("cards"), placed.has("fence"), cars.size()])
 	_placed = placed
 	var waypoint := Waypoint.new()
 	waypoint.player = _player

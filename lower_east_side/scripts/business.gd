@@ -8,6 +8,10 @@ const Controls := preload("res://scripts/controls.gd")
 @export var income := 25        # per tick
 @export var tick := 5.0         # seconds
 @export var register_cap := 400
+@export var front_title := "DELI  GROCERY"  # the storefront's sign board
+@export var awning := Color(0.85, 0.65, 0.1)
+@export var board := Color(0.45, 0.06, 0.06)
+@export var stand := true  # fruit stand on the sidewalk
 
 var owned := false
 var register := 0
@@ -17,7 +21,7 @@ func _ready() -> void:
 	setup("%s\nFOR SALE $%d" % [business_name, price], Color(0.3, 0.55, 0.8), Vector3(2.0, 2.6, 0.6))
 	marker.visible = false
 	label.position.y = 5.4
-	var front := Art.bodega_front("DELI  GROCERY")
+	var front := Art.bodega_front(front_title, awning, board, stand)
 	front.position.z = -0.4
 	add_child(front)
 

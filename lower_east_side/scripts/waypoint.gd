@@ -1,28 +1,35 @@
 extends Control
 ## HUD arrow at the top of the screen that points to where the loop goes next:
 ## the fence while you carry goods, the bodega when you can buy it or its
-## register is worth collecting, and otherwise the nearest car to break into. Hidden when the target is on screen and close,
+## register is worth collecting, then the laundromat the same way once the bodega
+## is yours, and otherwise the nearest car to break into. Hidden when the target is on screen and close,
 ## where its floating title takes over.
 
 const COLLECT_AT := 100  # register cash worth walking back for
 const NEAR := 40.0  # metres; floating titles show up to 45 m
 
 var player: Node3D  # player.gd
-var places := {}  # main.gd's placed objects: "fence", "bodega", "cars"
+var places := {}  # main.gd's placed objects: "fence", "bodega", "laundromat", "cars"
 
 var _arrow: Polygon2D
 var _label: Label
-var target := ""  # "fence", "bodega", "car" or ""
+var target := ""  # "fence", "bodega", "laundromat", "car" or ""
 
 ## Which place the player should head for next, or "" for none. car_ready says
 ## there is a car left to break into; it is the fallback while money is short.
-static func choose(carrying: String, cash: int, bodega_owned: bool, bodega_price: int, register: int, car_ready := false) -> String:
+## laundry is the laundromat's {"owned", "price", "register"}, or {} if there is none.
+static func choose(carrying: String, cash: int, bodega_owned: bool, bodega_price: int, register: int, car_ready := false, laundry := {}) -> String:
 	if carrying != "":
 		return "fence"
 	if not bodega_owned and cash >= bodega_price:
 		return "bodega"
 	if bodega_owned and register >= COLLECT_AT:
 		return "bodega"
+	if not laundry.is_empty():
+		if bodega_owned and not laundry.owned and cash >= laundry.price:
+			return "laundromat"
+		if laundry.owned and laundry.register >= COLLECT_AT:
+			return "laundromat"
 	if car_ready and cash < bodega_price:
 		return "car"
 	return ""
@@ -82,7 +89,9 @@ func _process(_delta: float) -> void:
 		visible = false
 		return
 	var car := nearest_car(places.get("cars", []), player.global_position)
-	target = choose(player.carrying, GameState.cash, bodega.owned, bodega.price, bodega.register, car != null)
+	var laundromat = places.get("laundromat")
+	var laundry := {} if laundromat == null else {"owned": laundromat.owned, "price": laundromat.price, "register": laundromat.register}
+	target = choose(player.carrying, GameState.cash, bodega.owned, bodega.price, bodega.register, car != null, laundry)
 	var node = car if target == "car" else places.get(target)
 	var cam := get_viewport().get_camera_3d()
 	if node == null or cam == null:
@@ -98,6 +107,7 @@ func _process(_delta: float) -> void:
 	var what := "BREAK INTO A CAR"
 	if target == "fence":
 		what = "SELL AT THE FENCE"
-	elif target == "bodega":
-		what = "COLLECT AT THE BODEGA" if bodega.owned else "BUY THE BODEGA"
+	elif target in ["bodega", "laundromat"]:
+		var biz = places[target]
+		what = ("COLLECT AT THE %s" if biz.owned else "BUY THE %s") % biz.business_name
 	_label.text = "%s  %d m" % [what, roundi(dist)]
