@@ -10,6 +10,7 @@ uniform bool has_brick = false;
 uniform bool has_brick_nrm = false;
 uniform float brick_tile = 1.6;      // metres per texture repeat
 uniform float floor_h = 3.3;
+uniform float night = 0.0;  // 0 by day, 1 at night (day_night.gd): lights some upper windows
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -181,6 +182,12 @@ void fragment() {
 					rough = 0.18;
 					metal = 0.0;
 					glass = true;
+					// After dark about a third of the flats have their lights on.
+					if (night > 0.0 && hash(vec2(bay * 5.7, fl + seed + 11.0)) < 0.35) {
+						float warm = hash(vec2(bay * 1.3, fl * 2.1 + seed));
+						glow = mix(vec3(1.0, 0.7, 0.38), vec3(0.95, 0.86, 0.66), warm) * 0.85 * night;
+						col = mix(col, vec3(0.3, 0.22, 0.12), night);
+					}
 				}
 				brick = false;
 			} else if (lintel || sill) {

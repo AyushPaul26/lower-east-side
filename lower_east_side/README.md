@@ -11,6 +11,7 @@ From that data the game generates:
 - brick tenements from building footprints and heights, with windows, fire escapes, storefronts, shop signs and open shops (`shaders/facade.gdshader`)
 - asphalt streets with lane lines and concrete sidewalks (`shaders/street.gdshader`)
 - street-name signs at corners
+- an 8-minute day: 4 minutes of daylight, then dusk, a night with lit flats and shops, and dawn (`scripts/day_night.gd`)
 - 12 people strolling the sidewalks of the main streets, moved to streets near you when you leave them behind
 - the bodega, the laundromat, the pizzeria, the PAWN & GOLD fence, the card table, the street dice stoop and parked cars, placed on open sidewalk
 
@@ -23,7 +24,7 @@ From that data the game generates:
 - Buy the BODEGA for $600. Its register fills while you're out; come back and collect.
 - Then buy the LAUNDROMAT for $1,500: $40 every 5 seconds, up to $600 in the register.
 - Then the PIZZERIA for $2,500: $60 every 5 seconds, up to $900. Look for the SLICE $1 board on the sidewalk.
-- Heat: Noticed at 25, cops on foot at 50, more cops at 75. It cools off a few seconds after your last crime, or four times as fast, straight away, while you stand at a business you own (laying low) with no cop within 15 m. Get caught and you lose half your cash.
+- Heat: Noticed at 25, cops on foot at 50, more cops at 75. Crimes at night add a quarter less heat. It cools off a few seconds after your last crime, or four times as fast, straight away, while you stand at a business you own (laying low) with no cop within 15 m. Get caught and you lose half your cash.
 - Goal: own a business and have $2,000. A results screen then shows your time, cash, busts, businesses owned, best time (kept in `user://settings.cfg`), cars hit, goods sold and card hands won and lost, and lets you keep playing or start a new run.
 - The run saves to `user://save.json` every 30 seconds and when you quit (from the pause menu or by closing the window), and continues on the next start. Esc > New run starts over. The autotest and screenshot poses never read or write the save.
 - Esc pauses. The game also pauses when its window loses focus. The pause menu holds the settings (mouse sensitivity, invert Y, volume, card game assist, fullscreen, also F11, and the keyboard keys, which can be rebound with Esc and F11 kept for the game), kept in `user://settings.cfg`, and the goal, controls and credits, which fade from the HUD after the first 20 seconds.

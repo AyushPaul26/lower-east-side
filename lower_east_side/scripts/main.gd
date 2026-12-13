@@ -44,6 +44,7 @@ const KeyBindings := preload("res://scripts/key_bindings.gd")
 const MapData := preload("res://scripts/map_data.gd")
 const TrafficCar := preload("res://scripts/traffic_car.gd")
 const Pedestrian := preload("res://scripts/pedestrian.gd")
+const DayNight := preload("res://scripts/day_night.gd")
 const PEDESTRIANS := 12
 const CityBuilder := preload("res://scripts/city_builder.gd")
 const Placement := preload("res://scripts/placement.gd")
@@ -230,6 +231,12 @@ func build_city(text: String) -> void:
 	_builder = CityBuilder.new()
 	_builder.build(data, _city)
 	_places = Placement.new(get_world_3d(), _builder.roads, _builder.street_samples, _rng)
+	var buildings := _city.get_node_or_null("Buildings") as MeshInstance3D
+	var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if buildings and we:
+		var day_night := DayNight.new()
+		day_night.setup($Sun, we.environment, buildings.mesh.surface_get_material(0))
+		add_child(day_night)
 	_cops.places = _places
 	_place_player(_builder.spawn_candidates)
 

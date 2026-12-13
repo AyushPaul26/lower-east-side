@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night"]
 
 var _failed := 0
 var _passed := 0
@@ -53,6 +53,7 @@ func _initialize() -> void:
 	await _test_lay_low()
 	await _test_fence_wanted()
 	_test_pedestrians()
+	_test_day_night()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1472,3 +1473,60 @@ func _test_pedestrians() -> void:
 	_check(ok, "new walkers start 40-90 m from the player")
 	_check(Ped.pick_spot(net, Vector2(0, 1000), rng, 40.0, 90.0).is_empty(), "with no street in range there is no spot")
 	_finished.append("pedestrians")
+
+func _test_day_night() -> void:
+	# #54: an 8-minute day: dusk, night with less heat from crimes, then dawn.
+	var DayNight = load("res://scripts/day_night.gd")
+	var c: float = DayNight.CYCLE
+	_check(DayNight.phase(0.0) == "day" and DayNight.darkness(0.0) == 0.0, "a run starts in daylight")
+	_check(DayNight.phase(c * 0.55) == "dusk" and DayNight.darkness(c * 0.55) > 0.0 and DayNight.darkness(c * 0.55) < 1.0, "dusk is part way dark")
+	_check(DayNight.phase(c * 0.7) == "night" and DayNight.darkness(c * 0.7) == 1.0, "night is fully dark")
+	_check(DayNight.phase(c * 0.95) == "dawn" and DayNight.darkness(c * 0.95) < 1.0, "dawn brightens")
+	_check(DayNight.darkness(c * 1.2) == DayNight.darkness(c * 0.2), "the day repeats")
+	var smooth := true
+	for i in 480:
+		if absf(DayNight.darkness(c * (i + 1) / 480.0) - DayNight.darkness(c * i / 480.0)) > 0.05:
+			smooth = false
+	_check(smooth, "the light changes smoothly, with no jumps")
+	var gs := _state()
+	gs.heat_scale = DayNight.NIGHT_HEAT
+	gs.add_heat(20.0)
+	_check(is_equal_approx(gs.heat, 20.0 * DayNight.NIGHT_HEAT), "at night crimes add less heat")
+	gs.heat_scale = 1.0
+	gs.add_heat(10.0)
+	_check(is_equal_approx(gs.heat, 20.0 * DayNight.NIGHT_HEAT + 10.0), "by day crimes add their full heat")
+	gs.free()
+	var state: Node = root.get_node("GameState")
+	var saved := [state.elapsed, state.heat_scale]
+	var env := Environment.new()
+	var sun := DirectionalLight3D.new()
+	sun.light_energy = 1.8
+	var facade := ShaderMaterial.new()
+	facade.shader = load("res://shaders/facade.gdshader")
+	var dn: Node = DayNight.new()
+	dn.setup(sun, env, facade)
+	root.add_child(dn)
+	var told: Array[String] = []
+	var listen := func(t: String): told.append(t)
+	state.toast.connect(listen)
+	state.elapsed = 10.0
+	dn._process(0.0)
+	var day_sun: float = sun.light_energy
+	var day_amb: float = env.ambient_light_energy
+	_check(state.heat_scale == 1.0 and facade.get_shader_parameter("night") == 0.0, "by day: full heat and dark upper windows")
+	state.elapsed = c * 0.7
+	dn._process(0.0)
+	_check(sun.light_energy < day_sun * 0.5 and env.ambient_light_energy < day_amb and sun.light_energy > 0.0, "at night the sun dims but the street stays lit")
+	_check(facade.get_shader_parameter("night") == 1.0 and state.heat_scale == DayNight.NIGHT_HEAT, "at night windows light up and crimes draw less heat")
+	_check(told.size() == 1 and "night" in told[0].to_lower(), "nightfall is announced once")
+	dn._process(0.0)
+	_check(told.size() == 1, "and not again while it stays night")
+	state.elapsed = c * 1.1
+	dn._process(0.0)
+	_check(is_equal_approx(sun.light_energy, day_sun) and state.heat_scale == 1.0 and told.size() == 2, "morning puts the light and heat back and is announced")
+	state.toast.disconnect(listen)
+	state.elapsed = saved[0]
+	state.heat_scale = saved[1]
+	dn.free()
+	sun.free()
+	_finished.append("day_night")

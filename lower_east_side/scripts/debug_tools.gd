@@ -401,4 +401,20 @@ func _autotest() -> void:
 		pizzeria.use(p)
 		_check(pizzeria.owned and GameState.cash == cash_z - pizzeria.price and GameState.owned.has("PIZZERIA"),
 			"buying the pizzeria costs its price")
+	# #54: jump the clock to night: the sun dims, windows light, crimes draw less heat.
+	var sun: DirectionalLight3D = get_parent().get_node("Sun")
+	var day_sun := sun.light_energy
+	var real_elapsed := GameState.elapsed
+	GameState.elapsed = 480.0 * 0.7
+	await get_tree().process_frame
+	await get_tree().process_frame
+	log.call("night: sun %.2f (day %.2f), heat scale %.2f" % [sun.light_energy, day_sun, GameState.heat_scale])
+	_check(sun.light_energy < day_sun * 0.5 and GameState.heat_scale < 1.0, "at night the sun dims and crimes draw less heat")
+	_calm_down()
+	GameState.add_heat(20.0)
+	_check(GameState.heat < 20.0, "a crime at night adds less heat (%.1f of 20)" % GameState.heat)
+	_calm_down()
+	GameState.elapsed = real_elapsed
+	await get_tree().process_frame
+	_check(is_equal_approx(sun.light_energy, day_sun) and GameState.heat_scale == 1.0, "back in daylight the light and heat are normal")
 	_finish_autotest()

@@ -25,6 +25,7 @@ var cars_hit := 0
 var goods_sold := 0
 var hands_won := 0
 var hands_lost := 0
+var heat_scale := 1.0  # share of a crime's heat that counts; day_night.gd lowers it at night
 var run_seed := 0  # seeds placement, so a continued run puts things back where they were
 var _since_crime := 999.0
 var _bust_grace := 0.0
@@ -59,7 +60,7 @@ func spend(amount: int) -> bool:
 	return true
 
 func add_heat(amount: float) -> void:
-	heat = clamp(heat + amount, 0.0, 100.0)
+	heat = clamp(heat + (amount * heat_scale if amount > 0.0 else amount), 0.0, 100.0)
 	_since_crime = 0.0
 	heat_changed.emit(heat)
 
