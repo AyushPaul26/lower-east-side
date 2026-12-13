@@ -205,6 +205,9 @@ func _autotest() -> void:
 	var tcars := get_tree().get_nodes_in_group("traffic")
 	var t0 := tcars.map(func(c): return c.global_position)
 	var turns0 := tcars.map(func(c): return c.path)
+	var peds := get_tree().get_nodes_in_group("pedestrians")
+	var p0 := peds.map(func(n): return n.global_position)
+	_check(peds.size() == 12, "12 people walk the sidewalks (got %d)" % peds.size())
 	for key in ["bodega", "laundromat", "pizzeria", "cards", "dice", "fence"]:
 		_check(_placed.has(key), "%s was placed" % key)
 		if not _placed.has(key):
@@ -358,6 +361,20 @@ func _autotest() -> void:
 			changed += 1
 	log.call("traffic moved %s, %d cars took another street" % [str(moved), changed])
 	_check(tcars.is_empty() or moved.any(func(d): return d > 5.0), "traffic drives")
+	# #53: people walk, and never through buildings.
+	var walked := 0
+	var indoors := []
+	for i in peds.size():
+		if not is_instance_valid(peds[i]):
+			continue
+		if peds[i].global_position.distance_to(p0[i]) > 3.0:
+			walked += 1
+		var xz := Vector2(peds[i].global_position.x, peds[i].global_position.z)
+		if not _places.is_open(xz):
+			indoors.append(xz)
+	log.call("pedestrians: %d of %d walked, %d inside a building" % [walked, peds.size(), indoors.size()])
+	_check(walked >= peds.size() / 2, "people walk the sidewalks (%d of %d moved)" % [walked, peds.size()])
+	_check(indoors.is_empty(), "nobody walks inside a building %s" % str(indoors))
 	GameState.add_cash(GameState.GOAL_CASH)
 	log.call("goal_done=%s" % GameState.goal_done)
 	_check(GameState.goal_done, "owning a business with $%d reaches the goal" % GameState.GOAL_CASH)

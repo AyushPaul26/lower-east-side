@@ -43,6 +43,8 @@ const HUD := preload("res://scripts/hud.gd")
 const KeyBindings := preload("res://scripts/key_bindings.gd")
 const MapData := preload("res://scripts/map_data.gd")
 const TrafficCar := preload("res://scripts/traffic_car.gd")
+const Pedestrian := preload("res://scripts/pedestrian.gd")
+const PEDESTRIANS := 12
 const CityBuilder := preload("res://scripts/city_builder.gd")
 const Placement := preload("res://scripts/placement.gd")
 const Signs := preload("res://scripts/signs.gd")
@@ -381,6 +383,7 @@ func _spawn_gameplay() -> void:
 	if _debug_tools:
 		_debug_tools.probe_sign(shop_signs)
 	_spawn_traffic(8)
+	_spawn_pedestrians(PEDESTRIANS)
 	_start_ambience()
 	if _debug_tools:
 		_debug_tools.after_spawn(placed, _builder.street_samples, _builder.bmax, _places)
@@ -411,6 +414,32 @@ func _spawn_traffic(count: int) -> void:
 		car.start(pts, tp.w * 0.5, seg, 1 if i % 2 == 0 else -1)
 		n += 1
 	print("TRAFFIC cars=%d paths=%d" % [n, traffic_paths.size()])
+
+## People on the sidewalks of the drivable streets 15-90 m from the start. They use
+## their own random numbers, so they move nothing the run's seed places.
+func _spawn_pedestrians(count: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var streets: Array = _builder.traffic_paths
+	var n := 0
+	for i in count:
+		for tries in 10:
+			var spot := Pedestrian.pick_spot(streets, _spawn_xz, rng, 15.0, 90.0)
+			if spot.is_empty():
+				break
+			var at := Pedestrian.sidewalk_point(spot.pts[spot.seg], spot.pts[spot.seg + 1], spot.t, spot.w * 0.5, spot.side)
+			if not _places.is_open(at):
+				continue
+			var ped := Pedestrian.new()
+			ped.rng.seed = rng.randi()
+			ped.player = _player
+			ped.network = streets
+			ped.open_check = _places.is_open
+			_city.add_child(ped)
+			ped.start(spot.pts, spot.w * 0.5, spot.seg, spot.side, 1 if rng.randf() < 0.5 else -1, spot.t)
+			n += 1
+			break
+	print("PEDESTRIANS %d" % n)
 
 func _path_len(pts: PackedVector2Array) -> float:
 	var d := 0.0

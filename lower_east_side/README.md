@@ -11,6 +11,7 @@ From that data the game generates:
 - brick tenements from building footprints and heights, with windows, fire escapes, storefronts, shop signs and open shops (`shaders/facade.gdshader`)
 - asphalt streets with lane lines and concrete sidewalks (`shaders/street.gdshader`)
 - street-name signs at corners
+- 12 people strolling the sidewalks of the main streets, moved to streets near you when you leave them behind
 - the bodega, the laundromat, the pizzeria, the PAWN & GOLD fence, the card table, the street dice stoop and parked cars, placed on open sidewalk
 
 ## The loop

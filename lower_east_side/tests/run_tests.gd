@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians"]
 
 var _failed := 0
 var _passed := 0
@@ -52,6 +52,7 @@ func _initialize() -> void:
 	await _test_car_alarm()
 	await _test_lay_low()
 	await _test_fence_wanted()
+	_test_pedestrians()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1424,3 +1425,38 @@ func _test_fence_wanted() -> void:
 	player.free()
 	fence.free()
 	_finished.append("fence_wanted")
+
+func _test_pedestrians() -> void:
+	# #53: people walk the sidewalks, turn back at street ends and walls, and follow the player around.
+	var Ped = load("res://scripts/pedestrian.gd")
+	var a := Vector2(0, 0)
+	var b := Vector2(20, 0)
+	var p: Vector2 = Ped.sidewalk_point(a, b, 5.0, 6.0, 1.0)
+	_check(p.is_equal_approx(Vector2(5, 6.0 + Ped.CURB)), "the sidewalk runs the curb distance outside the street edge (%s)" % p)
+	_check(Ped.sidewalk_point(a, b, 5.0, 6.0, -1.0).is_equal_approx(Vector2(5, -6.0 - Ped.CURB)), "the other side of the street mirrors it")
+	var walker: Node3D = Ped.new()
+	walker.start(PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)]), 5.0, 0, 1.0, 1)
+	walker.advance(12.0)
+	_check(walker._seg == 1 and is_equal_approx(walker._t, 2.0), "walking carries on round the corner onto the next stretch")
+	walker.advance(20.0)
+	_check(walker._dir == -1 and walker._seg == 1, "at the end of the street the walker turns back")
+	walker.open_check = func(q: Vector2) -> bool: return q.y < 5.0  # a wall across the second stretch
+	walker.start(PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)]), 5.0, 0, 1.0, 1)
+	walker.advance(12.0)
+	_check(walker._seg == 0 and walker._dir == -1, "a stretch that runs into a building turns the walker back")
+	var ahead: Vector3 = Vector3(walker.position.x, 0, walker.position.z) + walker.heading3() * 0.8
+	_check(walker.blocked_by(ahead) and not walker.blocked_by(ahead + walker.heading3() * 5.0) and not walker.blocked_by(walker.position - walker.heading3() * 0.8),
+		"a walker stops only for someone right in front")
+	walker.free()
+	var net := [{"pts": PackedVector2Array([Vector2(0, 0), Vector2(200, 0)]), "w": 10.0}]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var ok := true
+	for i in 30:
+		var spot: Dictionary = Ped.pick_spot(net, Vector2(0, 20), rng, 40.0, 90.0)
+		var mid: Vector2 = Ped.sidewalk_point(spot.pts[spot.seg], spot.pts[spot.seg + 1], spot.t, spot.w * 0.5, spot.side)
+		var d: float = mid.distance_to(Vector2(0, 20))
+		ok = ok and d >= 40.0 and d <= 90.0
+	_check(ok, "new walkers start 40-90 m from the player")
+	_check(Ped.pick_spot(net, Vector2(0, 1000), rng, 40.0, 90.0).is_empty(), "with no street in range there is no spot")
+	_finished.append("pedestrians")
