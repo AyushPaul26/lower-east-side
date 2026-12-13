@@ -54,7 +54,7 @@ const Results := preload("res://scripts/results.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 const AUTOSAVE_SECS := 30.0
-const BUSINESSES := ["bodega", "laundromat"]  # keys in _placed and in the save
+const BUSINESSES := ["bodega", "laundromat", "pizzeria"]  # keys in _placed and in the save
 const UI_BASE := Vector2(1600, 900)  # the window size the HUD and menus are laid out for
 
 func _ready() -> void:
@@ -348,11 +348,26 @@ func _spawn_gameplay() -> void:
 		var dice := StreetDice.new()
 		_place(dice, d[1], d[3])
 		placed["dice"] = dice
+	# The pizzeria comes last of all, for the same reason as the laundromat and the dice.
+	var z = _places.pick(40, 170, used, 25, 0.5, 3)
+	if z:
+		var pizzeria := Business.new()
+		pizzeria.business_name = "PIZZERIA"
+		pizzeria.price = 2500
+		pizzeria.income = 60
+		pizzeria.register_cap = 900
+		pizzeria.front_title = "PIZZA"
+		pizzeria.awning = Color(0.75, 0.1, 0.1)
+		pizzeria.board = Color(0.12, 0.3, 0.14)
+		pizzeria.stand = false
+		pizzeria.sidewalk_sign = "SLICE $1"
+		_place(pizzeria, z[1], z[3])
+		placed["pizzeria"] = pizzeria
 	for key in BUSINESSES:
 		if placed.has(key) and _saved_businesses.has(key):
 			var st: Dictionary = _saved_businesses[key]
 			placed[key].restore(st.get("owned") == true, SaveGame.num(st, "register"))
-	print("GAMEPLAY_SPAWNED bodega=%s laundromat=%s cards=%s dice=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("laundromat"), placed.has("cards"), placed.has("dice"), placed.has("fence"), cars.size()])
+	print("GAMEPLAY_SPAWNED bodega=%s laundromat=%s pizzeria=%s cards=%s dice=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("laundromat"), placed.has("pizzeria"), placed.has("cards"), placed.has("dice"), placed.has("fence"), cars.size()])
 	_placed = placed
 	var waypoint := Waypoint.new()
 	waypoint.player = _player

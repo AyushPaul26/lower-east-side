@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria"]
 
 var _failed := 0
 var _passed := 0
@@ -48,6 +48,7 @@ func _initialize() -> void:
 	await _test_card_table()
 	await _test_car_fence()
 	_test_cop_count()
+	_test_pizzeria()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1232,3 +1233,42 @@ func _test_cop_count() -> void:
 	for n in [director, player, city]:
 		n.free()
 	_finished.append("cop_count")
+
+func _test_pizzeria() -> void:
+	# #49: a third business, the pizzeria, is saved, pointed to after the laundromat, and listed at the end.
+	var MainScript = load("res://scripts/main.gd")
+	var Waypoint = load("res://scripts/waypoint.gd")
+	_check("pizzeria" in MainScript.BUSINESSES, "the pizzeria is one of the businesses")
+	var three := {"bodega": {"owned": true, "register": 10}, "laundromat": {"owned": true, "register": 20}, "pizzeria": {"owned": true, "register": 300}}
+	_check(MainScript.saved_businesses({"businesses": three}) == three, "the pizzeria comes back from a save")
+	var two := {"bodega": {"owned": true, "register": 10}, "laundromat": {"owned": false, "register": 0}}
+	_check(MainScript.saved_businesses({"businesses": two}) == two, "a save from before the pizzeria still loads")
+	var laundry_owned := {"owned": true, "price": 1500, "register": 0}
+	var pizza_for_sale := {"owned": false, "price": 2500, "register": 0}
+	_check(Waypoint.choose("", 2600, true, 600, 0, false, laundry_owned, pizza_for_sale) == "pizzeria", "with the laundromat owned and the cash, the arrow points to the pizzeria")
+	_check(Waypoint.choose("", 2400, true, 600, 0, false, laundry_owned, pizza_for_sale) == "", "without the cash, the pizzeria is not suggested")
+	_check(Waypoint.choose("", 5000, true, 600, 0, false, {"owned": false, "price": 1500, "register": 0}, pizza_for_sale) == "laundromat", "the laundromat comes before the pizzeria")
+	_check(Waypoint.choose("", 0, true, 600, 0, false, laundry_owned, {"owned": true, "price": 2500, "register": 150}) == "pizzeria", "an owned pizzeria with takings is worth collecting")
+	_check(Waypoint.choose("phone", 9000, true, 600, 0, false, laundry_owned, pizza_for_sale) == "fence", "goods still go to the fence first")
+	var state: Node = root.get_node("GameState")
+	var saved_owned: Dictionary = state.owned.duplicate()
+	state.owned = {"BODEGA": true, "PIZZERIA": true}
+	var results: CanvasLayer = load("res://scripts/results.gd").new()
+	results._build()
+	results.record = false
+	_check("Owned  Bodega, Pizzeria" in results.summary(), "the results screen lists the businesses owned")
+	state.owned = {}
+	_check("Owned  none" in results.summary(), "a run with no business says so")
+	state.owned = saved_owned
+	results.free()
+	var biz: Node3D = load("res://scripts/business.gd").new()
+	biz.sidewalk_sign = "SLICE $1"
+	root.add_child(biz)
+	var boards := biz.find_children("*", "Label3D", true, false).filter(func(l): return l.text == "SLICE $1")
+	_check(not boards.is_empty(), "a business can put a board on the sidewalk")
+	biz.free()
+	var plain: Node3D = load("res://scripts/business.gd").new()
+	root.add_child(plain)
+	_check(plain.find_children("*", "Label3D", true, false).all(func(l): return l.text != "SLICE $1"), "a business without a board text has no board")
+	plain.free()
+	_finished.append("pizzeria")

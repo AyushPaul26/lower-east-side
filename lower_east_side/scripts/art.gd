@@ -245,6 +245,25 @@ static func stoop_dice() -> Node3D:
 	_box(n, Vector3(0.4, 0.3, 0.4), Vector3(-0.75, 0.15, 0.35), Color(0.2, 0.45, 0.25), 0.6)
 	return n
 
+## A folding A-frame board for the sidewalk, chalk lettering on both faces.
+static func sidewalk_board(text: String) -> Node3D:
+	var n := Node3D.new()
+	for side in [1.0, -1.0]:
+		var face := _box(n, Vector3(0.6, 0.9, 0.03), Vector3(0, 0.44, 0.12 * side), Color(0.08, 0.08, 0.08), 0.8)
+		face.rotation.x = -0.25 * side
+		var l := Label3D.new()
+		l.text = text
+		l.font = display_font()
+		l.font_size = 64
+		l.pixel_size = 0.004
+		l.modulate = Color(0.95, 0.93, 0.85)
+		l.outline_size = 0
+		l.double_sided = false
+		l.position = Vector3(0, 0.5, 0.135 * side + 0.0)
+		l.rotation = Vector3(-0.25 * side, 0.0 if side > 0 else PI, 0)
+		n.add_child(l)
+	return n
+
 static func bodega_front(title: String, awning := Color(0.85, 0.65, 0.1), board := Color(0.45, 0.06, 0.06), stand := true) -> Node3D:
 	var n := Node3D.new()
 	# Awning, a lit sign board, a glass door, and a fruit stand on the sidewalk.

@@ -68,6 +68,7 @@ You start with nothing. **Own a business and bank $2,000 to win.**
 | **Street dice** | A dice game on a stoop. Pick a stake of $25, $50 or $100, then roll two dice: 7 or 11 wins, 2, 3 or 12 loses, and any other total is the point, rolled again until it comes back (win) or a 7 (lose). Win or lose, it draws heat, and nobody plays while the cops are after you. | Your stake, or you lose it |
 | **The bodega** | Buy it for $600. The register fills by $25 every 5 seconds, up to $400. Come back and collect. | Steady income |
 | **The laundromat** | Buy it for $1,500 once the bodega is yours. The register fills by $40 every 5 seconds, up to $600. | Bigger income |
+| **The pizzeria** | Buy it for $2,500 once the laundromat is yours. The register fills by $60 every 5 seconds, up to $900. | The biggest income, for after the goal |
 
 ### Heat
 
@@ -114,7 +115,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 
 - **591 buildings** are extruded from their real footprints, at their mapped height, or 4 to 6 floors when the height isn't mapped.
 - **Streets** are laid at their real widths, with lane markings, and a ring of backdrop blocks closes off the edge of the map.
-- **Gameplay is placed by searching the map**, not by hand. The bodega, laundromat, card table, dice stoop and fence go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
+- **Gameplay is placed by searching the map**, not by hand. The bodega, laundromat, pizzeria, card table, dice stoop and fence go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
 - **Every run is different.** You start on a random sidewalk near the middle of the map, and everything else is placed around you.
 
 | Script | Job |
@@ -146,7 +147,7 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
 
 ```sh
-# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
 # Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal) and checks every step
@@ -177,6 +178,7 @@ There are more debug switches, such as screenshot poses, in [`lower_east_side/RE
 - [x] Results screen and new run
 - [x] Street dice
 - [x] A second business: the laundromat
+- [x] A third business: the pizzeria
 - [ ] More businesses to own
 
 <a id="contributing"></a>

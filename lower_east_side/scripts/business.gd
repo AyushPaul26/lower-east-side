@@ -12,6 +12,7 @@ const Controls := preload("res://scripts/controls.gd")
 @export var awning := Color(0.85, 0.65, 0.1)
 @export var board := Color(0.45, 0.06, 0.06)
 @export var stand := true  # fruit stand on the sidewalk
+@export var sidewalk_sign := ""  # text for an A-frame board on the sidewalk, or "" for none
 
 var owned := false
 var register := 0
@@ -25,6 +26,10 @@ func _ready() -> void:
 	var front := Art.bodega_front(front_title, awning, board, stand)
 	front.position.z = -0.4
 	add_child(front)
+	if sidewalk_sign != "":
+		var sign := Art.sidewalk_board(sidewalk_sign)
+		sign.position = Vector3(1.1, 0, 0.9)
+		add_child(sign)
 
 func prompt(_player) -> String:
 	if not owned:
