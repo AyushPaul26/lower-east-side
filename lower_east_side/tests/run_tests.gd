@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table"]
 
 var _failed := 0
 var _passed := 0
@@ -45,6 +45,7 @@ func _initialize() -> void:
 	_test_keys()
 	await _test_dice()
 	await _test_business()
+	await _test_card_table()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1065,3 +1066,57 @@ func _test_business() -> void:
 	state.goal_done = saved[2]
 	biz.free()
 	_finished.append("business")
+
+func _test_card_table() -> void:
+	# #45: the card game's pay, heat, cooldown and "too hot" refusal.
+	var state: Node = root.get_node("GameState")
+	var saved := [state.cash, state.heat, state.hands_won, state.hands_lost]
+	var fake_player := GDScript.new()
+	fake_player.source_code = "extends Node\nvar carrying := \"\"\nvar frozen := false\n"
+	fake_player.reload()
+	var fake_hud := GDScript.new()
+	fake_hud.source_code = "extends Node\nvar cb := Callable()\nfunc start_timing(c: Callable) -> void:\n\tcb = c\n"
+	fake_hud.reload()
+	var player: Node = fake_player.new()
+	var hud: Node = fake_hud.new()
+	hud.add_to_group("hud")
+	var table: Node3D = load("res://scripts/card_table.gd").new()
+	for n in [player, hud, table]:
+		root.add_child(n)
+	await process_frame
+	state._bust_grace = 0.0
+	state.cash = 0
+	state.heat = 0.0
+	state.hands_won = 0
+	state.hands_lost = 0
+	table.use(player)
+	_check(player.frozen and not hud.cb.is_null(), "the card game starts and holds the player")
+	hud.cb.call(true, false)
+	_check(state.cash == 55 and state.heat == table.HEAT_WIN and state.hands_won == 1 and not player.frozen,
+		"a normal hit pays $55, adds the win heat and frees the player")
+	hud.cb = Callable()
+	table.use(player)
+	_check(hud.cb.is_null() and not player.frozen and "Waiting" in table.prompt(player), "no new game during the cooldown")
+	table._process(table.COOLDOWN + 0.1)
+	state.heat = 0.0
+	table.use(player)
+	hud.cb.call(false, false)
+	_check(state.cash == 55 and state.heat == table.HEAT_LOSE and state.hands_lost == 1 and not player.frozen,
+		"a miss pays nothing, adds the loss heat and counts a lost hand")
+	table._process(table.COOLDOWN + 0.1)
+	state.heat = 0.0
+	table.use(player)
+	hud.cb.call(true, true)
+	_check(state.cash == 145 and state.hands_won == 2, "a perfect hit pays $90")
+	table._process(table.COOLDOWN + 0.1)
+	state.heat = 55.0
+	hud.cb = Callable()
+	table.use(player)
+	_check(hud.cb.is_null() and not player.frozen and "Too hot" in table.prompt(player), "no card game while Wanted")
+	state.cash = saved[0]
+	state.heat = saved[1]
+	state.hands_won = saved[2]
+	state.hands_lost = saved[3]
+	for n in [player, hud, table]:
+		n.free()
+	_finished.append("card_table")
