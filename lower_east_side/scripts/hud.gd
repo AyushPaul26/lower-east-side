@@ -164,11 +164,16 @@ func show_toast(text: String) -> void:
 	tw.tween_property(l, "modulate:a", 0.0, 0.8)
 	tw.tween_callback(l.queue_free)
 
+var _flash_id := 0  # the latest banner; an older banner's timer leaves a newer one up
+
 func _flash(text: String, secs: float) -> void:
+	_flash_id += 1
+	var id := _flash_id
 	center_label.text = text
 	center_label.visible = true
 	await get_tree().create_timer(secs).timeout
-	center_label.visible = false
+	if id == _flash_id:
+		center_label.visible = false
 
 func _build_timing() -> void:
 	timing_panel = Panel.new()

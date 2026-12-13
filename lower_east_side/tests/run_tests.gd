@@ -609,6 +609,14 @@ func _test_info() -> void:
 	_check("WASD" in menu.about.text, "touching the keyboard while paused switches the menu back to keyboard controls")
 	menu.close()
 	menu.free()
+	# #35: a banner shown while another is up keeps its own time.
+	hud._flash("BUSTED", 0.3)
+	await create_timer(0.2).timeout
+	hud._flash("GOAL", 0.3)
+	await create_timer(0.2).timeout  # the first banner's time is over
+	_check(hud.center_label.visible and hud.center_label.text == "GOAL", "a newer banner outlasts an older banner's timer")
+	await create_timer(0.25).timeout
+	_check(not hud.center_label.visible, "the newer banner hides after its own time")
 	hud.free()
 	_finished.append("info")
 
