@@ -76,6 +76,13 @@ func bust() -> void:
 	heat_changed.emit(heat)
 	busted.emit(lost)
 
+## Takes heat off straight away (laying low), never below zero.
+func cool(amount: float) -> void:
+	if heat <= 0.0:
+		return
+	heat = maxf(heat - amount, 0.0)
+	heat_changed.emit(heat)
+
 func heat_level() -> int:
 	# 0 calm, 1 noticed, 2 wanted, 3 hunted
 	if heat >= 75: return 3

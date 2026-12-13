@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low"]
 
 var _failed := 0
 var _passed := 0
@@ -50,6 +50,7 @@ func _initialize() -> void:
 	_test_cop_count()
 	_test_pizzeria()
 	await _test_car_alarm()
+	await _test_lay_low()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1318,3 +1319,46 @@ func _test_car_alarm() -> void:
 	player.free()
 	car.free()
 	_finished.append("car_alarm")
+
+func _test_lay_low() -> void:
+	# #51: standing in a business you own cools heat fast, unless a cop is close.
+	var state: Node = root.get_node("GameState")
+	var saved := [state.heat, state.cash, state.owned.duplicate()]
+	var biz: Node3D = load("res://scripts/business.gd").new()
+	root.add_child(biz)
+	await process_frame
+	var here := Vector3.ZERO
+	state.heat = 60.0
+	_check(not biz.lay_low(1.0, here, []) and state.heat == 60.0, "a business you don't own is no hideout")
+	biz.restore(true, 0)
+	_check(biz.lay_low(1.0, here, []) and is_equal_approx(state.heat, 60.0 - biz.LAY_LOW_RATE), "laying low in your business cools heat at the lay-low rate")
+	_check(biz.LAY_LOW_RATE >= state.HEAT_DECAY_PER_SEC * 4.0, "laying low is at least four times the normal cooling")
+	var near_cop := Node3D.new()
+	near_cop.position = Vector3(10, 0, 0)
+	var far_cop := Node3D.new()
+	far_cop.position = Vector3(20, 0, 0)
+	var before: float = state.heat
+	_check(not biz.lay_low(1.0, here, [near_cop]) and state.heat == before, "a cop within 15 m stops you laying low")
+	_check(biz.lay_low(1.0, here, [far_cop]) and state.heat < before, "a cop 20 m away doesn't")
+	state.heat = 1.0
+	biz.lay_low(5.0, here, [])
+	_check(state.heat == 0.0, "laying low never takes heat below zero")
+	var fake := GDScript.new()
+	fake.source_code = "extends Node3D\nvar carrying := \"\"\n"
+	fake.reload()
+	var player: Node3D = fake.new()
+	root.add_child(player)
+	state.heat = 40.0
+	_check("laying low" in biz.prompt(player).to_lower(), "the prompt says when you are laying low")
+	near_cop.add_to_group("cops")
+	root.add_child(near_cop)
+	_check("cops too close" in biz.prompt(player).to_lower(), "the prompt says when cops are too close")
+	near_cop.remove_from_group("cops")
+	state.heat = 0.0
+	_check(not ("laying low" in biz.prompt(player).to_lower()), "with no heat there is nothing to cool")
+	state.heat = saved[0]
+	state.cash = saved[1]
+	state.owned = saved[2]
+	for n in [biz, near_cop, far_cop, player]:
+		n.free()
+	_finished.append("lay_low")

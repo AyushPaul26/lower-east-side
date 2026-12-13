@@ -14,15 +14,23 @@ const Controls := preload("res://scripts/controls.gd")
 @export var stand := true  # fruit stand on the sidewalk
 @export var sidewalk_sign := ""  # text for an A-frame board on the sidewalk, or "" for none
 
+# Standing in a business you own is laying low: heat cools four times as fast,
+# with no wait, as long as no cop is close enough to see you go in.
+const LAY_LOW_RATE := 4.8  # heat per second, 4x GameState.HEAT_DECAY_PER_SEC
+const LAY_LOW_COP_DIST := 15.0
+
 var owned := false
 var register := 0
 var _t := 0.0
 var _full_told := false  # the "register is full" toast was shown for this fill
+var _guest: Node3D  # the player, while they are in the use area
 
 func _ready() -> void:
 	setup("%s\nFOR SALE $%d" % [business_name, price], Color(0.3, 0.55, 0.8), Vector3(2.0, 2.6, 0.6))
 	marker.visible = false
 	label.position.y = 5.4
+	body_entered.connect(func(b): if b.has_method("set_nearby"): _guest = b)
+	body_exited.connect(func(b): if b == _guest: _guest = null)
 	var front := Art.bodega_front(front_title, awning, board, stand)
 	front.position.z = -0.4
 	add_child(front)
@@ -31,14 +39,31 @@ func _ready() -> void:
 		sign.position = Vector3(1.1, 0, 0.9)
 		add_child(sign)
 
-func prompt(_player) -> String:
+func prompt(player) -> String:
 	if not owned:
 		if GameState.cash < price:
 			return "%s for sale: $%d (you have $%d)" % [business_name, price, GameState.cash]
 		return "%s: Buy the %s for $%d" % [Controls.use_key(), business_name.to_lower(), price]
-	if register <= 0:
-		return "Register is empty. Come back later."
-	return "%s: Collect $%d from the register" % [Controls.use_key(), register]
+	var text := "Register is empty. Come back later." if register <= 0 else "%s: Collect $%d from the register" % [Controls.use_key(), register]
+	if GameState.heat > 0.0:
+		var near := _cop_near(player.global_position, get_tree().get_nodes_in_group("cops"))
+		text += "\nCops too close to lay low" if near else "\nLaying low, heat cooling"
+	return text
+
+## Cools heat for delta seconds if this business is yours and no cop is within
+## LAY_LOW_COP_DIST of the player. Returns true if it did.
+func lay_low(delta: float, player_pos: Vector3, cops: Array) -> bool:
+	if not owned or _cop_near(player_pos, cops):
+		return false
+	GameState.cool(LAY_LOW_RATE * delta)
+	return true
+
+static func _cop_near(pos: Vector3, cops: Array) -> bool:
+	for c in cops:
+		var p: Vector3 = c.global_position if c.is_inside_tree() else c.position
+		if p.distance_to(pos) < LAY_LOW_COP_DIST:
+			return true
+	return false
 
 func use(_player) -> void:
 	if not owned:
@@ -67,6 +92,8 @@ func restore(is_owned: bool, saved_register: int) -> void:
 func _process(delta: float) -> void:
 	if not owned:
 		return
+	if _guest and is_instance_valid(_guest) and GameState.heat > 0.0:
+		lay_low(delta, _guest.global_position, get_tree().get_nodes_in_group("cops"))
 	_t += delta
 	if _t >= tick:
 		_t = 0.0

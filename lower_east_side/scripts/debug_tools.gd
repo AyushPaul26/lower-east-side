@@ -319,6 +319,15 @@ func _autotest() -> void:
 	_placed.bodega.use(p)
 	log.call("collected")
 	_check(GameState.cash == cash_collect + takings and _placed.bodega.register == 0, "collecting moves the register into cash")
+	# #51: standing in the bodega you own cools heat fast. add_heat starts the usual
+	# 6 s wait, so any drop in the next second comes from laying low.
+	_calm_down()
+	GameState.add_heat(40.0)
+	log.call("lay low prompt: " + _placed.bodega.prompt(p).replace("\n", " / "))
+	await get_tree().create_timer(1.0).timeout
+	log.call("after 1 s laying low")
+	_check(GameState.heat < 40.0 - _placed.bodega.LAY_LOW_RATE * 0.7, "laying low in the bodega cools heat fast")
+	_calm_down()
 	var laundromat = _placed.get("laundromat")
 	if laundromat:
 		GameState.add_cash(maxi(laundromat.price - GameState.cash, 0))
