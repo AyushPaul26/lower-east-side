@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business"]
 
 var _failed := 0
 var _passed := 0
@@ -44,6 +44,7 @@ func _initialize() -> void:
 	await _test_run_counts()
 	_test_keys()
 	await _test_dice()
+	await _test_business()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1028,3 +1029,39 @@ func _test_dice() -> void:
 	for n in [player, hud, stoop]:
 		n.free()
 	_finished.append("dice")
+
+func _test_business() -> void:
+	# #44: buying, earning and collecting move exactly the right money.
+	var state: Node = root.get_node("GameState")
+	var saved := [state.cash, state.owned.duplicate(), state.goal_done]
+	var biz: Node3D = load("res://scripts/business.gd").new()
+	root.add_child(biz)
+	await process_frame
+	state.owned = {}
+	state.cash = biz.price - 1
+	biz.use(null)
+	_check(not biz.owned and state.cash == biz.price - 1 and state.owned.is_empty(), "a business can't be bought for less than its price")
+	for i in 3:
+		biz._process(biz.tick)
+	_check(biz.register == 0, "a business you don't own earns nothing")
+	state.cash = biz.price + 10
+	biz.use(null)
+	_check(biz.owned and state.cash == 10 and state.owned.has(biz.business_name), "buying charges the price once and records the business")
+	biz._process(biz.tick * 0.5)
+	_check(biz.register == 0, "no income before a full tick")
+	biz._process(biz.tick * 0.5)
+	_check(biz.register == biz.income, "each tick adds the business's income")
+	biz._process(biz.tick)
+	_check(biz.register == biz.income * 2, "the next tick adds the income again")
+	biz.restore(true, 150)
+	biz.use(null)
+	_check(state.cash == 160 and biz.register == 0, "collecting pays the register once and empties it")
+	biz.use(null)
+	_check(state.cash == 160, "an empty register pays nothing")
+	biz.restore(false, 500)
+	_check(not biz.owned and biz.register == 0, "a business restored as not owned has an empty register")
+	state.cash = saved[0]
+	state.owned = saved[1]
+	state.goal_done = saved[2]
+	biz.free()
+	_finished.append("business")
