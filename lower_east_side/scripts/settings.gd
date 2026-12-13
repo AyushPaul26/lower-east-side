@@ -65,6 +65,23 @@ static func set_best_time(secs: float) -> void:
 	cf.set_value("records", "best_time", secs)
 	_write(cf)
 
+## Every value in one section of the file, such as the key bindings in [keys].
+static func section(name: String) -> Dictionary:
+	var out := {}
+	var cf := _open()
+	if cf and cf.has_section(name):
+		for key in cf.get_section_keys(name):
+			out[key] = cf.get_value(name, key)
+	return out
+
+static func set_section(name: String, values: Dictionary) -> void:
+	var cf := _open()
+	if cf == null:
+		cf = ConfigFile.new()
+	for key in values:
+		cf.set_value(name, key, values[key])
+	_write(cf)
+
 ## The file, or the temp copy a crash mid-write left behind; null if neither loads.
 static func _open() -> ConfigFile:
 	for file in [path, path + ".tmp"]:

@@ -2,6 +2,7 @@ extends RefCounted
 ## Which input device the player is using right now, so prompts can name the right
 ## button: E on the keyboard, X on a controller. hud.gd feeds it every input event.
 
+const KeyBindings := preload("res://scripts/key_bindings.gd")
 const STICK_DEADZONE := 0.5  # a resting or drifting stick doesn't count as switching
 
 static var using_pad := false
@@ -20,12 +21,17 @@ static func note(event: InputEvent) -> bool:
 	using_pad = pad
 	return changed
 
-## The button for "use", as the prompts show it.
+## The button for "use", as the prompts show it: the bound key on a keyboard.
 static func use_key() -> String:
-	return "X" if using_pad else "E"
+	return "X" if using_pad else KeyBindings.key_name("interact")
 
 ## One line of controls for the device in use.
 static func hint() -> String:
 	if using_pad:
 		return "Left stick move, click it to sprint, A jump, X use, right stick look, Start pause and settings"
-	return "WASD move, Shift sprint, Space jump, E use, mouse look, Esc pause and settings"
+	var k := func(action: String) -> String: return KeyBindings.key_name(action)
+	var keys: Array = ["move_forward", "move_left", "move_back", "move_right"].map(k)
+	# Single letters read as one word (WASD); longer names need separators.
+	var move: String = "".join(keys) if keys.all(func(n): return n.length() == 1) else "/".join(keys)
+	return "%s move, %s sprint, %s jump, %s use, mouse look, Esc pause and settings" % [
+		move, k.call("sprint"), k.call("jump"), k.call("interact")]

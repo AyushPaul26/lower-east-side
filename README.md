@@ -101,6 +101,8 @@ The map ships with the repo, so the game runs offline. If `data/les.json` is mis
 | Pause, settings, quit | Esc | Start |
 | Fullscreen | F11 | |
 
+The keyboard keys can be changed in the pause menu under Keys: select an action, then press the new key.
+
 The run saves every 30 seconds and when you quit, and picks up where you left off next time, down to the goods in your hands and your heat. Esc > New run starts over. The game also pauses when its window loses focus.
 
 <a id="how-it-works"></a>
@@ -126,8 +128,9 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`player.gd`](lower_east_side/scripts/player.gd) | Movement, camera and controller bindings |
 | [`hud.gd`](lower_east_side/scripts/hud.gd) | Cash, heat, prompts and the card game's timing bar |
 | [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence, a business or a car to break into |
-| [`pause_menu.gd`](lower_east_side/scripts/pause_menu.gd) | Pause menu and settings |
-| [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings and the best time, kept in `settings.cfg` |
+| [`pause_menu.gd`](lower_east_side/scripts/pause_menu.gd) | Pause menu, settings and key rebinding |
+| [`key_bindings.gd`](lower_east_side/scripts/key_bindings.gd) | Rebindable keyboard keys, saved in `settings.cfg` |
+| [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings, key bindings and the best time, kept in `settings.cfg` |
 | [`save_game.gd`](lower_east_side/scripts/save_game.gd) | Saving and continuing a run |
 | [`results.gd`](lower_east_side/scripts/results.gd) | The results screen after the goal |
 | [`debug_tools.gd`](lower_east_side/scripts/debug_tools.gd) | The autotest and screenshot poses (debug builds only) |

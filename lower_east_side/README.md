@@ -23,7 +23,7 @@ From that data the game generates:
 - Heat: Noticed at 25, cops on foot at 50, more cops at 75. It cools off a few seconds after your last crime. Get caught and you lose half your cash.
 - Goal: own a business and have $2,000. A results screen then shows your time, cash, busts, best time (kept in `user://settings.cfg`), cars hit, goods sold and card hands won and lost, and lets you keep playing or start a new run.
 - The run saves to `user://save.json` every 30 seconds and when you quit (from the pause menu or by closing the window), and continues on the next start. Esc > New run starts over. The autotest and screenshot poses never read or write the save.
-- Esc pauses. The game also pauses when its window loses focus. The pause menu holds the settings (mouse sensitivity, invert Y, volume, card game assist and fullscreen, also F11), kept in `user://settings.cfg`, and the goal, controls and credits, which fade from the HUD after the first 20 seconds.
+- Esc pauses. The game also pauses when its window loses focus. The pause menu holds the settings (mouse sensitivity, invert Y, volume, card game assist, fullscreen, also F11, and the keyboard keys, which can be rebound with Esc and F11 kept for the game), kept in `user://settings.cfg`, and the goal, controls and credits, which fade from the HUD after the first 20 seconds.
 
 ## Debug options
 

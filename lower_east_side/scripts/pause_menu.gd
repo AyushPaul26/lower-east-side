@@ -1,10 +1,11 @@
 extends CanvasLayer
 ## Esc (or Start on a controller) pauses the game and shows this panel:
-## resume, mouse sensitivity, invert Y, volume, card game assist, fullscreen, new run, quit. Settings save as
+## resume, mouse sensitivity, invert Y, volume, card game assist, fullscreen, keys, new run, quit. Settings save as
 ## they change; Quit saves the run first (main.gd listens for the close request).
 
 const Settings := preload("res://scripts/settings.gd")
 const Controls := preload("res://scripts/controls.gd")
+const KeyBindings := preload("res://scripts/key_bindings.gd")
 
 var panel: PanelContainer
 var pause_on_focus_loss := DisplayServer.get_name() != "headless"  # tests turn it on
@@ -13,6 +14,8 @@ var _resume: Button
 var _fullscreen: CheckBox
 var about: Label  # goal, controls and credits, from the HUD
 var _new_run: Button
+var _key_buttons := {}  # action -> its button in the keys grid
+var _waiting := ""  # the action waiting for a new key, if any
 
 func _ready() -> void:
 	layer = 10
@@ -56,6 +59,7 @@ func _build() -> void:
 	_add_slider("Volume", "volume", 0.0, 1.0, 0.05)
 	_add_check("Card game assist (slower card, wider zone)", "card_assist")
 	_fullscreen = _add_check("Fullscreen (F11)", "fullscreen")
+	_add_keys()
 	_new_run = add_button("New run", _on_new_run)
 	add_button("Save and quit", _quit)
 	about = Label.new()
@@ -129,6 +133,75 @@ func _add_check(text: String, key: String) -> CheckBox:
 	_box.add_child(c)
 	return c
 
+## The keys grid: select an action, then press the key for it. Esc cancels.
+func _add_keys() -> void:
+	var l := Label.new()
+	l.text = "Keys (select one, then press the new key; Esc cancels)"
+	_box.add_child(l)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 6)
+	_box.add_child(grid)
+	for action in KeyBindings.ACTIONS:
+		var b := _small_button(grid, func(): _start_rebind(action))
+		_key_buttons[action] = b
+	_small_button(grid, func():
+		_waiting = ""
+		KeyBindings.reset()
+		_keys_changed()).text = "Reset keys"
+	_refresh_keys()
+
+func _small_button(parent: Container, action: Callable) -> Button:
+	var b := Button.new()
+	b.add_theme_font_size_override("font_size", 18)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.pressed.connect(action)
+	parent.add_child(b)
+	return b
+
+func _refresh_keys() -> void:
+	for action in _key_buttons:
+		var b: Button = _key_buttons[action]
+		var shown := "press a key..." if action == _waiting else KeyBindings.key_name(action)
+		b.text = "%s: %s" % [KeyBindings.NAMES[action], shown]
+
+func _start_rebind(action: String) -> void:
+	_waiting = action
+	_refresh_keys()
+
+## Takes the next key press while an action is waiting for one. Returns true if
+## the event was used.
+func take_key(event: InputEvent) -> bool:
+	if _waiting == "":
+		return false
+	if event is InputEventJoypadButton and event.pressed:
+		_waiting = ""  # keys only; a controller press cancels
+		_refresh_keys()
+		return true
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return false
+	var key: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+	var action := _waiting
+	_waiting = ""
+	if KeyBindings.can_bind(key):
+		KeyBindings.bind(action, key)
+		_keys_changed()
+	else:
+		_refresh_keys()  # Esc or F11: cancelled
+	return true
+
+## Prompts, the controls line and this grid all follow the new keys.
+func _keys_changed() -> void:
+	_refresh_keys()
+	if not is_inside_tree():
+		return
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud:
+		hud.device_changed()
+	if visible:
+		_show_about()
+
 func is_open() -> bool:
 	return visible
 
@@ -138,6 +211,8 @@ func open() -> void:
 		return
 	visible = true
 	_new_run.text = "New run"
+	_waiting = ""
+	_refresh_keys()
 	_show_about()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -153,6 +228,7 @@ func close() -> void:
 	if not visible:
 		return
 	visible = false
+	_waiting = ""
 	get_tree().paused = false
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -164,6 +240,9 @@ func _notification(what: int) -> void:
 		open()
 
 func _input(event: InputEvent) -> void:
+	if visible and take_key(event):
+		get_viewport().set_input_as_handled()
+		return
 	# The HUD follows the device, but it is paused while this menu is up and never
 	# sees the Start press that opens it, so note the device here too.
 	if Controls.note(event):

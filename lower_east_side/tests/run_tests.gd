@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys"]
 
 var _failed := 0
 var _passed := 0
@@ -42,6 +42,7 @@ func _initialize() -> void:
 	_test_map_failed()
 	await _test_register_full()
 	await _test_run_counts()
+	_test_keys()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -859,3 +860,68 @@ func _test_run_counts() -> void:
 	for n in [player, car, fence]:
 		n.free()
 	_finished.append("run_counts")
+
+func _test_keys() -> void:
+	# #40: keys can be rebound, are saved, and the prompts name the new key.
+	var KeyBindings = load("res://scripts/key_bindings.gd")
+	var Controls = load("res://scripts/controls.gd")
+	var real_path: String = Settings.path
+	Settings.path = "user://_test_keys.cfg"
+	DirAccess.remove_absolute(Settings.path)
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_W
+	Controls.note(key)
+	KeyBindings.reset()
+	_check(KeyBindings.key_for("interact") == KEY_E and Controls.use_key() == "E" and "WASD move" in Controls.hint(), "the default keys match the project's")
+	var car: Node = load("res://scripts/car_target.gd").new()
+	_check(KeyBindings.bind("interact", KEY_F) and Controls.use_key() == "F" and car.prompt({"carrying": ""}).begins_with("F:") and "F use" in Controls.hint(),
+		"a rebound use key shows in prompts and the controls line")
+	car.free()
+	_check(KeyBindings.bind("jump", KEY_F) and KeyBindings.key_for("jump") == KEY_F and KeyBindings.key_for("interact") == KEY_SPACE,
+		"taking a key another action has swaps the two")
+	_check(not KeyBindings.bind("interact", KEY_ESCAPE) and not KeyBindings.bind("jump", KEY_F11) and KeyBindings.key_for("jump") == KEY_F,
+		"Esc and F11 can't be bound")
+	KeyBindings.bind("move_forward", KEY_Z)
+	KeyBindings.bind("move_left", KEY_Q)
+	_check("ZQSD move" in Controls.hint(), "an AZERTY layout reads ZQSD in the controls line")
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_A
+	InputMap.action_add_event("jump", pad)
+	KeyBindings.bind("jump", KEY_C)
+	_check(InputMap.action_get_events("jump").any(func(e): return e is InputEventJoypadButton) and KeyBindings.key_for("jump") == KEY_C,
+		"rebinding a key keeps the controller button")
+	InputMap.action_erase_event("jump", pad)
+	# A restart puts the saved keys back.
+	for action in KeyBindings.ACTIONS:
+		KeyBindings._set_key(action, KeyBindings.DEFAULTS[action])
+	KeyBindings.apply_saved()
+	_check(KeyBindings.key_for("jump") == KEY_C and KeyBindings.key_for("move_forward") == KEY_Z, "saved keys come back after a restart")
+	Settings.set_section("keys", {"jump": KEY_E, "interact": KEY_E})  # two actions on one key
+	KeyBindings.apply_saved()
+	_check(KeyBindings.key_for("jump") == KEY_SPACE and KeyBindings.key_for("interact") == KEY_E, "a saved set with a repeated key falls back to the defaults")
+	Settings.set_section("keys", {"jump": "space"})
+	KeyBindings.apply_saved()
+	_check(KeyBindings.key_for("jump") == KEY_SPACE, "a wrong-typed saved key falls back to the defaults")
+	# The pause menu: select an action, press a key; Esc cancels.
+	var menu: CanvasLayer = load("res://scripts/pause_menu.gd").new()
+	menu._build()
+	menu._start_rebind("interact")
+	_check("press a key" in menu._key_buttons["interact"].text, "a selected action waits for a key")
+	var g := InputEventKey.new()
+	g.pressed = true
+	g.physical_keycode = KEY_G
+	_check(menu.take_key(g) and KeyBindings.key_for("interact") == KEY_G and menu._key_buttons["interact"].text == "Use: G",
+		"the next key press is bound and shown")
+	menu._start_rebind("interact")
+	var esc := InputEventKey.new()
+	esc.pressed = true
+	esc.physical_keycode = KEY_ESCAPE
+	_check(menu.take_key(esc) and KeyBindings.key_for("interact") == KEY_G and menu._waiting == "", "Esc cancels a rebind")
+	_check(not menu.take_key(g) and KeyBindings.key_for("interact") == KEY_G, "keys are not taken when nothing is waiting")
+	menu.free()
+	KeyBindings.reset()
+	_check(KeyBindings.key_for("interact") == KEY_E and KeyBindings.key_for("move_forward") == KEY_W, "reset puts every key back")
+	DirAccess.remove_absolute(Settings.path)
+	Settings.path = real_path
+	_finished.append("keys")
