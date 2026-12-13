@@ -16,6 +16,7 @@ const Controls := preload("res://scripts/controls.gd")
 var owned := false
 var register := 0
 var _t := 0.0
+var _full_told := false  # the "register is full" toast was shown for this fill
 
 func _ready() -> void:
 	setup("%s\nFOR SALE $%d" % [business_name, price], Color(0.3, 0.55, 0.8), Vector3(2.0, 2.6, 0.6))
@@ -46,6 +47,7 @@ func use(_player) -> void:
 	if register > 0:
 		var amt := register
 		register = 0
+		_full_told = false
 		GameState.add_cash(amt, business_name.to_lower() + " takings")
 		_refresh()
 
@@ -65,6 +67,10 @@ func _process(delta: float) -> void:
 		_t = 0.0
 		register = min(register + income, register_cap)
 		_refresh()
+		# Income stops at the cap, so say so once; collecting rearms the warning.
+		if register >= register_cap and not _full_told:
+			_full_told = true
+			GameState.toast.emit("The %s register is full ($%d). Go collect." % [business_name.to_lower(), register_cap])
 
 func _refresh() -> void:
 	label.text = "%s (yours)\nregister: $%d" % [business_name, register] if owned else "%s\nFOR SALE $%d" % [business_name, price]

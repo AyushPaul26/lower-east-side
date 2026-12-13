@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full"]
 
 var _failed := 0
 var _passed := 0
@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_test_city_builder()
 	await _test_traffic()
 	_test_map_failed()
+	await _test_register_full()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -777,3 +778,30 @@ func _test_map_failed() -> void:
 	main._loading_label.free()
 	main.free()
 	_finished.append("map_failed")
+
+func _test_register_full() -> void:
+	# #41: a full register is announced once per fill, and again only after collecting.
+	var state: Node = root.get_node("GameState")
+	var biz: Node3D = load("res://scripts/business.gd").new()
+	root.add_child(biz)
+	await process_frame
+	var said: Array[String] = []
+	var listen := func(t: String):
+		if "register is full" in t:
+			said.append(t)
+	state.toast.connect(listen)
+	biz.restore(true, 0)
+	var ticks: int = biz.register_cap / biz.income + 3
+	for i in ticks:
+		biz._process(biz.tick)
+	_check(biz.register == biz.register_cap and said.size() == 1, "a full register is announced once (%d toasts)" % said.size())
+	_check(said.size() == 1 and "bodega" in said[0] and "$%d" % biz.register_cap in said[0], "the toast names the business and the cap")
+	var cash_before: int = state.cash
+	biz.use(null)
+	for i in ticks:
+		biz._process(biz.tick)
+	_check(said.size() == 2, "after collecting, the next fill is announced again")
+	state.toast.disconnect(listen)
+	state.cash = cash_before
+	biz.free()
+	_finished.append("register_full")
