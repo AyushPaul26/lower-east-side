@@ -198,6 +198,10 @@ func _autotest() -> void:
 		log.call("placement %s open=%s free_dirs_1m=%d on_road=%s" % [key, _places.is_open(xz), _places.clearance(xz, 1.0), _places.on_road(xz, 0.0)])
 		_check(_places.is_open(xz) and not _places.on_road(xz, 0.0), "%s sits on open sidewalk" % key)
 	_check(_placed.cars.size() >= 3, "at least 3 parked cars (got %d)" % _placed.cars.size())
+	await get_tree().process_frame  # process_frame fires before _process, so wait two
+	await get_tree().process_frame
+	var start_wp := get_tree().get_first_node_in_group("waypoint")
+	_check(start_wp != null and start_wp.target == "car", "a fresh run's waypoint points to a car to break into")
 	for car in _placed.cars.slice(0, 3):
 		p.global_position = car.global_position + Vector3(0, 0.5, 0)
 		await get_tree().create_timer(0.3).timeout

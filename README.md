@@ -124,7 +124,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts and the goal |
 | [`player.gd`](lower_east_side/scripts/player.gd) | Movement, camera and controller bindings |
 | [`hud.gd`](lower_east_side/scripts/hud.gd) | Cash, heat, prompts and the card game's timing bar |
-| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence or the bodega |
+| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence, the bodega or a car to break into |
 | [`pause_menu.gd`](lower_east_side/scripts/pause_menu.gd) | Pause menu and settings |
 | [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings and the best time, kept in `settings.cfg` |
 | [`save_game.gd`](lower_east_side/scripts/save_game.gd) | Saving and continuing a run |

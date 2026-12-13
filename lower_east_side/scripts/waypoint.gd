@@ -1,28 +1,44 @@
 extends Control
 ## HUD arrow at the top of the screen that points to where the loop goes next:
 ## the fence while you carry goods, the bodega when you can buy it or its
-## register is worth collecting. Hidden when the target is on screen and close,
+## register is worth collecting, and otherwise the nearest car to break into. Hidden when the target is on screen and close,
 ## where its floating title takes over.
 
 const COLLECT_AT := 100  # register cash worth walking back for
 const NEAR := 40.0  # metres; floating titles show up to 45 m
 
 var player: Node3D  # player.gd
-var places := {}  # main.gd's placed objects: "fence", "bodega"
+var places := {}  # main.gd's placed objects: "fence", "bodega", "cars"
 
 var _arrow: Polygon2D
 var _label: Label
-var target := ""  # "fence", "bodega" or ""
+var target := ""  # "fence", "bodega", "car" or ""
 
-## Which place the player should head for next, or "" for none.
-static func choose(carrying: String, cash: int, bodega_owned: bool, bodega_price: int, register: int) -> String:
+## Which place the player should head for next, or "" for none. car_ready says
+## there is a car left to break into; it is the fallback while money is short.
+static func choose(carrying: String, cash: int, bodega_owned: bool, bodega_price: int, register: int, car_ready := false) -> String:
 	if carrying != "":
 		return "fence"
 	if not bodega_owned and cash >= bodega_price:
 		return "bodega"
 	if bodega_owned and register >= COLLECT_AT:
 		return "bodega"
+	if car_ready and cash < bodega_price:
+		return "car"
 	return ""
+
+## The closest car that hasn't been broken into yet, or null.
+static func nearest_car(cars: Array, from: Vector3) -> Node3D:
+	var best: Node3D = null
+	var best_d := INF
+	for car in cars:
+		if not is_instance_valid(car) or car.looted:
+			continue
+		var d: float = from.distance_squared_to(car.global_position if car.is_inside_tree() else car.position)
+		if d < best_d:
+			best_d = d
+			best = car
+	return best
 
 ## Angle of a world point seen from a camera, in radians: 0 straight ahead,
 ## positive to the right, PI behind.
@@ -65,8 +81,9 @@ func _process(_delta: float) -> void:
 	if player == null or bodega == null:
 		visible = false
 		return
-	target = choose(player.carrying, GameState.cash, bodega.owned, bodega.price, bodega.register)
-	var node = places.get(target)
+	var car := nearest_car(places.get("cars", []), player.global_position)
+	target = choose(player.carrying, GameState.cash, bodega.owned, bodega.price, bodega.register, car != null)
+	var node = car if target == "car" else places.get(target)
 	var cam := get_viewport().get_camera_3d()
 	if node == null or cam == null:
 		visible = false
@@ -78,5 +95,9 @@ func _process(_delta: float) -> void:
 	if not visible:
 		return
 	_arrow.rotation = bearing(cam.global_transform, pos)
-	var what := "SELL AT THE FENCE" if target == "fence" else ("COLLECT AT THE BODEGA" if bodega.owned else "BUY THE BODEGA")
+	var what := "BREAK INTO A CAR"
+	if target == "fence":
+		what = "SELL AT THE FENCE"
+	elif target == "bodega":
+		what = "COLLECT AT THE BODEGA" if bodega.owned else "BUY THE BODEGA"
 	_label.text = "%s  %d m" % [what, roundi(dist)]

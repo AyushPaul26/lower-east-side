@@ -453,6 +453,28 @@ func _test_waypoint() -> void:
 	_check(Waypoint.choose("", 600, false, 600, 0) == "bodega", "enough cash points to the bodega for sale")
 	_check(Waypoint.choose("", 5000, true, 600, 50) == "", "a nearly empty register is not worth a trip")
 	_check(Waypoint.choose("", 0, true, 600, Waypoint.COLLECT_AT) == "bodega", "a register worth collecting points to the bodega")
+	# #38: with nothing else to do, the arrow points to a car to break into.
+	_check(Waypoint.choose("", 0, false, 600, 0, true) == "car", "a fresh run points to a car")
+	_check(Waypoint.choose("", 0, false, 600, 0, false) == "", "no car to break into: no waypoint")
+	_check(Waypoint.choose("phone", 0, false, 600, 0, true) == "fence", "goods still point to the fence")
+	_check(Waypoint.choose("", 600, false, 600, 0, true) == "bodega", "a bodega you can buy still comes first")
+	_check(Waypoint.choose("", 5000, true, 600, 0, true) == "", "with the bodega's price in hand, cars aren't worth pointing to")
+	var FakeCar := GDScript.new()  # stands in for car_target.gd: a position and a looted flag
+	FakeCar.source_code = "extends Node3D\nvar looted := false\n"
+	FakeCar.reload()
+	var cars := []
+	for x in [30.0, 10.0, 20.0]:
+		var c: Node3D = FakeCar.new()
+		c.position = Vector3(x, 0, 0)
+		cars.append(c)
+	_check(Waypoint.nearest_car(cars, Vector3.ZERO) == cars[1], "the nearest car is chosen")
+	cars[1].looted = true
+	_check(Waypoint.nearest_car(cars, Vector3.ZERO) == cars[2], "looted cars are skipped")
+	for c in cars:
+		c.looted = true
+	_check(Waypoint.nearest_car(cars, Vector3.ZERO) == null, "no car when all are looted")
+	for c in cars:
+		c.free()
 	var cam := Transform3D.IDENTITY  # looking down -Z
 	_check(is_zero_approx(Waypoint.bearing(cam, Vector3(0, 0, -10))), "a target straight ahead has bearing 0")
 	_check(is_equal_approx(Waypoint.bearing(cam, Vector3(10, 0, 0)), PI / 2), "a target to the right has bearing +90 degrees")
