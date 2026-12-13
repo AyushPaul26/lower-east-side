@@ -146,7 +146,7 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
 
 ```sh
-# Unit tests: game rules, map data checks, card timing and assist, cop spawns, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
 # Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal) and checks every step

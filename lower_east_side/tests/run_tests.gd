@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count"]
 
 var _failed := 0
 var _passed := 0
@@ -47,6 +47,7 @@ func _initialize() -> void:
 	await _test_business()
 	await _test_card_table()
 	await _test_car_fence()
+	_test_cop_count()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1176,3 +1177,58 @@ func _test_car_fence() -> void:
 	for n in [player, car, fence]:
 		n.free()
 	_finished.append("car_fence")
+
+func _test_cop_count() -> void:
+	# #47: the director keeps 0, 0, 2 or 4 cops by heat level and sends the farthest away first.
+	var state: Node = root.get_node("GameState")
+	var saved_heat: float = state.heat
+	var director: Node = load("res://scripts/cop_director.gd").new()
+	var player := CharacterBody3D.new()
+	var city := Node3D.new()
+	for n in [director, player, city]:
+		root.add_child(n)
+	director.player = player
+	director.city = city
+	var made: Array[Node3D] = []
+	var make_cops := func(dists: Array) -> Array:
+		var out := []
+		for d in dists:
+			var cop := Node3D.new()
+			cop.add_to_group("cops")
+			root.add_child(cop)
+			cop.global_position = Vector3(d, 0, 0)
+			out.append(cop)
+			made.append(cop)
+		return out
+	var gone := func(cops: Array) -> Array:
+		return cops.filter(func(c): return c.is_queued_for_deletion())
+	var clear := func():
+		for c in made:
+			if c.is_in_group("cops"):
+				c.remove_from_group("cops")
+	state.heat = 30.0  # level 1
+	var cops: Array = make_cops.call([10, 20, 30])
+	director._physics_process(1.1)
+	_check(gone.call(cops).size() == 3, "at heat level 1 every cop is sent away")
+	clear.call()
+	state.heat = 55.0  # level 2
+	cops = make_cops.call([20, 40, 10, 30])
+	director._physics_process(1.1)
+	var sent: Array = gone.call(cops)
+	_check(sent.size() == 2 and cops[1] in sent and cops[3] in sent, "at heat level 2 the two farthest of four cops are sent away")
+	clear.call()
+	state.heat = 80.0  # level 3
+	cops = make_cops.call([10, 20, 30, 40])
+	director._physics_process(1.1)
+	_check(gone.call(cops).is_empty(), "at heat level 3 four cops all stay")
+	clear.call()
+	cops = make_cops.call([10])
+	director._physics_process(1.1)
+	_check(get_nodes_in_group("cops").size() == 1 and city.get_child_count() == 0, "with no street data yet, no cop is brought in")
+	clear.call()
+	state.heat = saved_heat
+	for c in made:
+		c.free()
+	for n in [director, player, city]:
+		n.free()
+	_finished.append("cop_count")
