@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice"]
 
 var _failed := 0
 var _passed := 0
@@ -43,6 +43,7 @@ func _initialize() -> void:
 	await _test_register_full()
 	await _test_run_counts()
 	_test_keys()
+	await _test_dice()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -925,3 +926,105 @@ func _test_keys() -> void:
 	DirAccess.remove_absolute(Settings.path)
 	Settings.path = real_path
 	_finished.append("keys")
+
+## Dice that land on the given faces, in order.
+func _dice(faces: Array) -> Callable:
+	var left := faces.duplicate()
+	return func() -> int: return left.pop_front()
+
+func _test_dice() -> void:
+	# #39: street dice. 7 or 11 wins, 2, 3 or 12 loses, otherwise the point is rolled
+	# until it comes back (win) or a 7 (lose).
+	var DiceRules = load("res://scripts/dice_rules.gd")
+	var cases := [
+		[[3, 4], true, 1, 0], [[5, 6], true, 1, 0], [[1, 1], false, 1, 0], [[1, 2], false, 1, 0], [[6, 6], false, 1, 0],
+		[[2, 2, 1, 2, 3, 1], true, 3, 4], [[2, 2, 3, 4], false, 2, 4], [[3, 3, 5, 6, 2, 4], true, 3, 6], [[4, 5, 6, 6, 1, 1, 6, 1], false, 4, 9]]
+	var ok := true
+	for c in cases:
+		var g: Dictionary = DiceRules.shoot(_dice(c[0]))
+		ok = ok and g.win == c[1] and g.rolls.size() == c[2] and g.point == c[3]
+	_check(ok, "first-roll naturals and craps, and point games, are decided by the rules")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 39
+	var wins := 0
+	for i in 20000:
+		if DiceRules.shoot(func() -> int: return rng.randi_range(1, 6)).win:
+			wins += 1
+	_check(absf(wins / 20000.0 - 0.493) < 0.015, "fair dice win about 49%% of games (%.3f)" % (wins / 20000.0))
+	_check(DiceRules.stakes_for(0).is_empty() and DiceRules.stakes_for(30) == [25] and DiceRules.stakes_for(100) == [25, 50, 100],
+		"only stakes the player can cover are offered")
+	_check(DiceRules.roll_text(DiceRules.shoot(_dice([2, 2, 3, 4])), 0, 50) == "Point is 4. Roll it again before a 7."
+		and DiceRules.roll_text(DiceRules.shoot(_dice([2, 2, 3, 4])), 1, 50) == "Seven out. You lose $50."
+		and DiceRules.roll_text(DiceRules.shoot(_dice([6, 5])), 0, 25) == "11. You win $25.", "the panel says what each roll means")
+	# The stoop game: stake, heat, cooldown, walking away and a bust.
+	var state: Node = root.get_node("GameState")
+	var saved := [state.cash, state.heat]
+	var fake := GDScript.new()
+	fake.source_code = "extends Node\nvar carrying := \"\"\nvar frozen := false\n"
+	fake.reload()
+	var player: Node = fake.new()
+	var hud := CanvasLayer.new()
+	hud.add_to_group("hud")
+	var stoop: Node3D = load("res://scripts/street_dice.gd").new()
+	for n in [player, hud, stoop]:
+		root.add_child(n)
+	await process_frame
+	state.cash = 20
+	state.heat = 0.0
+	_check("you need $25" in stoop.prompt(player), "with less than $25 the dice game says so")
+	stoop.use(player)
+	_check(stoop.panel == null and not player.frozen, "with less than $25 there is no game")
+	state.cash = 80
+	_check(stoop.prompt(player).ends_with("Shoot dice"), "with cash the prompt offers a game")
+	stoop.use(player)
+	var panel = stoop.panel
+	_check(panel != null and player.frozen and panel.stakes == [25, 50], "a game offers the stakes the player can cover and holds the player")
+	panel.change(1)
+	panel.change(1)
+	_check(panel.stake() == 50, "the stake stops at the highest one offered")
+	panel.roll = _dice([4, 3])
+	panel.roll_dice()
+	for i in 40:
+		if stoop.panel == null:
+			break
+		panel.advance(0.1)
+	_check(stoop.panel == null and not player.frozen and state.cash == 130 and state.heat == stoop.HEAT,
+		"a win pays the stake, adds heat and frees the player")
+	stoop.use(player)
+	_check(stoop.panel == null, "the crowd needs a moment before the next game")
+	stoop._process(stoop.COOLDOWN + 0.1)
+	stoop.use(player)
+	panel = stoop.panel
+	panel.roll = _dice([1, 2])
+	panel.roll_dice()
+	for i in 40:
+		if stoop.panel == null:
+			break
+		panel.advance(0.1)
+	_check(state.cash == 105, "a loss takes the stake")
+	stoop._process(stoop.COOLDOWN + 0.1)
+	state.heat = 0.0
+	stoop.use(player)
+	stoop.panel.walk_away()
+	_check(stoop.panel == null and not player.frozen and state.cash == 105 and state.heat == 0.0 and stoop._cooldown == 0.0,
+		"walking away costs nothing")
+	stoop.use(player)
+	panel = stoop.panel
+	panel.roll = _dice([2, 2, 3, 3, 3, 3, 1, 3])
+	panel.roll_dice()
+	panel.advance(0.5)
+	state.bust()
+	_check(stoop.panel == null and not player.frozen and state.cash == 53 and state.heat == 0.0, "a bust ends the game with no stake paid or taken")
+	state._bust_grace = 0.0
+	state.busts -= 1
+	state.cash = 500
+	state.heat = 55.0
+	_check("Too hot" in stoop.prompt(player), "no dice while Wanted")
+	stoop.use(player)
+	_check(stoop.panel == null, "no game starts while Wanted")
+	state.cash = saved[0]
+	state.heat = saved[1]
+	await process_frame
+	for n in [player, hud, stoop]:
+		n.free()
+	_finished.append("dice")

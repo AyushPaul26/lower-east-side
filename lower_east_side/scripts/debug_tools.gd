@@ -197,7 +197,7 @@ func _autotest() -> void:
 	var tcars := get_tree().get_nodes_in_group("traffic")
 	var t0 := tcars.map(func(c): return c.global_position)
 	var turns0 := tcars.map(func(c): return c.path)
-	for key in ["bodega", "laundromat", "cards", "fence"]:
+	for key in ["bodega", "laundromat", "cards", "dice", "fence"]:
 		_check(_placed.has(key), "%s was placed" % key)
 		if not _placed.has(key):
 			_finish_autotest()
@@ -245,6 +245,29 @@ func _autotest() -> void:
 	hud.resolve_timing()
 	log.call("card game (forced perfect)")
 	_check(GameState.cash == cash_cards + 90, "a perfect card game pays $90")
+	# #39: street dice, a natural 7 then craps, with fixed dice.
+	GameState.heat = 0.0
+	p.global_position = _placed.dice.global_position + Vector3(0, 0.5, 0)
+	await get_tree().create_timer(0.3).timeout
+	log.call("dice prompt: " + _placed.dice.prompt(p))
+	for game in [[[3, 4], 25], [[1, 1], -25]]:
+		var cash_dice := GameState.cash
+		_placed.dice.use(p)
+		var dp = _placed.dice.panel
+		_check(dp != null and p.frozen, "the dice game opens its panel")
+		if dp == null:
+			break
+		var faces: Array = game[0].duplicate()
+		dp.roll = func() -> int: return faces.pop_front()
+		dp.roll_dice()
+		var t := 0.0
+		while _placed.dice.panel != null and t < 6.0:
+			await get_tree().create_timer(0.1).timeout
+			t += 0.1
+		log.call("dice game %s" % [game[0]])
+		_check(GameState.cash == cash_dice + game[1] and not p.frozen, "street dice pays or takes the $25 stake (%+d)" % game[1])
+		await get_tree().create_timer(3.2).timeout
+		GameState.heat = 0.0
 	GameState.add_heat(60)
 	# #16: spawn points are filtered by distance, so the first director tick
 	# should bring a cop. Allow 1.5 s for the tick, but no longer.

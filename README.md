@@ -65,6 +65,7 @@ You start with nothing. **Own a business and bank $2,000 to win.**
 | **Car break-ins** | Walk up to a parked car and press E. You come away with a stereo, a laptop bag, a phone, a GPS unit or a sunglasses case. The car is back 75 seconds later. | Loot to sell |
 | **The fence** | Sell whatever you're carrying, no questions asked. He's a long walk from where you start. | $60 to $220 an item |
 | **Find the Queen** | A street card game with a timing bar. Green wins, yellow wins big, anything else loses. The dealer won't play while the cops are after you. | $55, or $90 on yellow |
+| **Street dice** | A dice game on a stoop. Pick a stake of $25, $50 or $100, then roll two dice: 7 or 11 wins, 2, 3 or 12 loses, and any other total is the point, rolled again until it comes back (win) or a 7 (lose). Win or lose, it draws heat, and nobody plays while the cops are after you. | Your stake, or you lose it |
 | **The bodega** | Buy it for $600. The register fills by $25 every 5 seconds, up to $400. Come back and collect. | Steady income |
 | **The laundromat** | Buy it for $1,500 once the bodega is yours. The register fills by $40 every 5 seconds, up to $600. | Bigger income |
 
@@ -113,7 +114,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 
 - **591 buildings** are extruded from their real footprints, at their mapped height, or 4 to 6 floors when the height isn't mapped.
 - **Streets** are laid at their real widths, with lane markings, and a ring of backdrop blocks closes off the edge of the map.
-- **Gameplay is placed by searching the map**, not by hand. The bodega, laundromat, card table and fence go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
+- **Gameplay is placed by searching the map**, not by hand. The bodega, laundromat, card table, dice stoop and fence go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
 - **Every run is different.** You start on a random sidewalk near the middle of the map, and everything else is placed around you.
 
 | Script | Job |
@@ -127,6 +128,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts, run counts and the goal |
 | [`player.gd`](lower_east_side/scripts/player.gd) | Movement, camera and controller bindings |
 | [`hud.gd`](lower_east_side/scripts/hud.gd) | Cash, heat, prompts and the card game's timing bar |
+| [`street_dice.gd`](lower_east_side/scripts/street_dice.gd) | The dice stoop; its panel is `dice_panel.gd` and its rules `dice_rules.gd` |
 | [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence, a business or a car to break into |
 | [`pause_menu.gd`](lower_east_side/scripts/pause_menu.gd) | Pause menu, settings and key rebinding |
 | [`key_bindings.gd`](lower_east_side/scripts/key_bindings.gd) | Rebindable keyboard keys, saved in `settings.cfg` |
@@ -144,10 +146,10 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
 
 ```sh
-# Unit tests: game rules, map data checks, card timing and assist, cop spawns, settings, pause, saves, waypoint, results
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns, settings, pause, saves, waypoint, results, keys, street dice
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
-# Plays the whole loop (steal, sell, cards, cops, bodega, goal) and checks every step
+# Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal) and checks every step
 godot --headless --path lower_east_side -- --autotest
 
 # Buys the bodega, saves, restarts from the save and checks the run comes back the same
@@ -173,7 +175,7 @@ There are more debug switches, such as screenshot poses, in [`lower_east_side/RE
 - [x] Save and continue a run
 - [x] A waypoint to the fence and the bodega
 - [x] Results screen and new run
-- [ ] Street dice
+- [x] Street dice
 - [x] A second business: the laundromat
 - [ ] More businesses to own
 

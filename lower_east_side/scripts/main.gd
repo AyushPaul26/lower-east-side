@@ -37,6 +37,7 @@ var _rng := RandomNumberGenerator.new()  # seeded by the run: spawn point and pl
 const CarTarget := preload("res://scripts/car_target.gd")
 const Fence := preload("res://scripts/fence.gd")
 const CardTable := preload("res://scripts/card_table.gd")
+const StreetDice := preload("res://scripts/street_dice.gd")
 const Business := preload("res://scripts/business.gd")
 const HUD := preload("res://scripts/hud.gd")
 const KeyBindings := preload("res://scripts/key_bindings.gd")
@@ -340,11 +341,18 @@ func _spawn_gameplay() -> void:
 		laundromat.stand = false
 		_place(laundromat, l[1], l[3])
 		placed["laundromat"] = laundromat
+	# Street dice needs open sidewalk, like the card table. Drawn after the
+	# laundromat for the same reason: older saves keep their places.
+	var d = _places.pick(20, 120, used, 15, 2.0, 6)
+	if d:
+		var dice := StreetDice.new()
+		_place(dice, d[1], d[3])
+		placed["dice"] = dice
 	for key in BUSINESSES:
 		if placed.has(key) and _saved_businesses.has(key):
 			var st: Dictionary = _saved_businesses[key]
 			placed[key].restore(st.get("owned") == true, SaveGame.num(st, "register"))
-	print("GAMEPLAY_SPAWNED bodega=%s laundromat=%s cards=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("laundromat"), placed.has("cards"), placed.has("fence"), cars.size()])
+	print("GAMEPLAY_SPAWNED bodega=%s laundromat=%s cards=%s dice=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("laundromat"), placed.has("cards"), placed.has("dice"), placed.has("fence"), cars.size()])
 	_placed = placed
 	var waypoint := Waypoint.new()
 	waypoint.player = _player

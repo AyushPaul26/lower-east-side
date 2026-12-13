@@ -232,6 +232,19 @@ static func card_table() -> Node3D:
 	_box(n, Vector3(0.5, 0.45, 0.4), Vector3(0.75, 0.225, -0.3), Color(0.55, 0.42, 0.26), 0.95)
 	return n
 
+static func stoop_dice() -> Node3D:
+	var n := Node3D.new()
+	# A brownstone stoop of three steps, two dice on the sidewalk in front of it,
+	# and a milk crate to lean on.
+	for i in 3:
+		var depth := 1.2 - i * 0.35
+		_box(n, Vector3(1.6, 0.18, depth), Vector3(0, 0.09 + i * 0.18, -0.4 - (1.2 - depth) * 0.5), Color(0.42, 0.27, 0.2), 0.95)
+	for d in [[Vector3(-0.15, 0.06, 0.55), 0.3], [Vector3(0.12, 0.06, 0.65), -0.5]]:
+		var die := _box(n, Vector3(0.12, 0.12, 0.12), d[0], Color(0.95, 0.94, 0.9), 0.4)
+		die.rotation.y = d[1]
+	_box(n, Vector3(0.4, 0.3, 0.4), Vector3(-0.75, 0.15, 0.35), Color(0.2, 0.45, 0.25), 0.6)
+	return n
+
 static func bodega_front(title: String, awning := Color(0.85, 0.65, 0.1), board := Color(0.45, 0.06, 0.06), stand := true) -> Node3D:
 	var n := Node3D.new()
 	# Awning, a lit sign board, a glass door, and a fruit stand on the sidewalk.

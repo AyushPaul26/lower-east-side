@@ -11,13 +11,14 @@ From that data the game generates:
 - brick tenements from building footprints and heights, with windows, fire escapes, storefronts, shop signs and open shops (`shaders/facade.gdshader`)
 - asphalt streets with lane lines and concrete sidewalks (`shaders/street.gdshader`)
 - street-name signs at corners
-- the bodega, the laundromat, the PAWN & GOLD fence, the card table and parked cars, placed on open sidewalk
+- the bodega, the laundromat, the PAWN & GOLD fence, the card table, the street dice stoop and parked cars, placed on open sidewalk
 
 ## The loop
 
 - Break into parked cars (E) to grab goods, then carry them to the PAWN & GOLD fence to sell. Each break-in raises heat.
 - An arrow at the top of the screen points to the fence while you carry goods, and to the bodega when you can buy it or its register holds $100 or more, then to the laundromat the same way once the bodega is yours. Otherwise, while you are short of the bodega's price, it points to the nearest car you can break into. It hides when the place is on screen and within 40 m.
 - Run the FIND THE QUEEN card game: press E when the card is in the green zone; the yellow band between the white ticks pays more. You can't run it while cops are around. Esc > Card game assist slows the card and widens the zone.
+- Shoot STREET DICE on a stoop: pick a stake of $25, $50 or $100 (A/D, or the d-pad), then E to roll. 7 or 11 wins and 2, 3 or 12 loses; any other total is the point, rolled until it comes back (win) or a 7 (lose). A game raises heat either way, and it is closed while cops are around.
 - Buy the BODEGA for $600. Its register fills while you're out; come back and collect.
 - Then buy the LAUNDROMAT for $1,500: $40 every 5 seconds, up to $600 in the register.
 - Heat: Noticed at 25, cops on foot at 50, more cops at 75. It cools off a few seconds after your last crime. Get caught and you lose half your cash.

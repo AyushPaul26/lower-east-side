@@ -1,0 +1,178 @@
+extends PanelContainer
+## The street dice panel on the HUD: pick a stake, roll, and watch the game play
+## out one roll at a time. street_dice.gd opens it and gets the result back:
+## {"stake": n, "win": bool}, or {} if the player walked away or was busted.
+
+const Controls := preload("res://scripts/controls.gd")
+const KeyBindings := preload("res://scripts/key_bindings.gd")
+const DiceRules := preload("res://scripts/dice_rules.gd")
+
+const TUMBLE_SECS := 0.45  # the dice tumble...
+const ROLL_SECS := 1.1     # ...then show where they landed until the next roll
+const DONE_SECS := 1.6     # the result stays up this long
+
+var stakes: Array = []
+var stake_i := 0
+var game := {}  # the decided game, once rolled
+var state := "stake"  # stake, rolling, done, closed
+var roll := func() -> int: return randi_range(1, 6)  # tests swap in fixed dice
+var _cb: Callable
+var _i := 0  # the roll being shown
+var _t := 0.0
+var _opened_frame := -1
+var _faces: Array[Label] = []
+var _line: Label
+var _help: Label
+
+func start(stake_options: Array, cb: Callable) -> void:
+	stakes = stake_options
+	stake_i = 0
+	_cb = cb
+	_opened_frame = Engine.get_process_frames()
+	_build()
+	_refresh()
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	GameState.busted.connect(_on_busted)
+
+func _build() -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.05, 0.06, 0.88)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(14)
+	add_theme_stylebox_override("panel", sb)
+	set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	offset_left = -270
+	offset_right = 270
+	offset_top = -330
+	offset_bottom = -150
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	add_child(box)
+	var title := Label.new()
+	title.text = "STREET DICE"
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color(1, 0.9, 0.6))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	box.add_child(row)
+	for i in 2:
+		var die := PanelContainer.new()
+		var dsb := StyleBoxFlat.new()
+		dsb.bg_color = Color(0.93, 0.92, 0.88)
+		dsb.set_corner_radius_all(6)
+		die.add_theme_stylebox_override("panel", dsb)
+		die.custom_minimum_size = Vector2(52, 52)
+		var face := Label.new()
+		face.add_theme_font_size_override("font_size", 32)
+		face.add_theme_color_override("font_color", Color(0.08, 0.08, 0.08))
+		face.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		face.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		die.add_child(face)
+		row.add_child(die)
+		_faces.append(face)
+	_line = Label.new()
+	_line.add_theme_font_size_override("font_size", 20)
+	_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_line)
+	_help = Label.new()
+	_help.add_theme_font_size_override("font_size", 15)
+	_help.add_theme_color_override("font_color", Color(0.75, 0.75, 0.72))
+	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_help)
+
+func stake() -> int:
+	return stakes[stake_i]
+
+## Steps the stake up or down through what the player can cover.
+func change(step: int) -> void:
+	if state != "stake":
+		return
+	stake_i = clampi(stake_i + step, 0, stakes.size() - 1)
+	_refresh()
+
+func roll_dice() -> void:
+	if state != "stake":
+		return
+	game = DiceRules.shoot(roll)
+	state = "rolling"
+	_i = 0
+	_t = 0.0
+	if is_inside_tree():
+		Art.play(get_tree(), "click")
+	_refresh()
+
+func walk_away() -> void:
+	if state == "stake":
+		_finish({})
+
+func _refresh() -> void:
+	if state == "stake":
+		for f in _faces:
+			f.text = "?"
+		var lower := "<  " if stake_i > 0 else "   "
+		var higher := "  >" if stake_i < stakes.size() - 1 else "   "
+		_line.text = "%sStake $%d%s" % [lower, stake(), higher]
+		_help.text = help_text()
+	else:
+		_help.text = "7 or 11 wins. 2, 3 or 12 loses. Anything else is the point."
+
+## The keys for the stake screen, for the device in use.
+static func help_text() -> String:
+	if Controls.using_pad:
+		return "D-pad left/right: stake   X: roll   D-pad down: walk away"
+	return "%s/%s: stake   %s: roll   %s: walk away" % [KeyBindings.key_name("move_left"),
+		KeyBindings.key_name("move_right"), KeyBindings.key_name("interact"), KeyBindings.key_name("move_back")]
+
+func _process(delta: float) -> void:
+	if state == "stake":
+		# Not on the frame that opened the panel: that frame's Use press opened it.
+		if Engine.get_process_frames() == _opened_frame:
+			return
+		if Input.is_action_just_pressed("interact"):
+			roll_dice()
+		elif Input.is_action_just_pressed("move_left") or Input.is_action_just_pressed("ui_left"):
+			change(-1)
+		elif Input.is_action_just_pressed("move_right") or Input.is_action_just_pressed("ui_right"):
+			change(1)
+		elif Input.is_action_just_pressed("move_back") or Input.is_action_just_pressed("ui_down"):
+			walk_away()
+		return
+	advance(delta)
+
+## Plays the decided game forward by delta seconds.
+func advance(delta: float) -> void:
+	_t += delta
+	if state == "rolling":
+		var pair: Array = game.rolls[_i]
+		if _t < TUMBLE_SECS:
+			for f in _faces:
+				f.text = str(randi_range(1, 6))
+			return
+		_faces[0].text = str(pair[0])
+		_faces[1].text = str(pair[1])
+		_line.text = DiceRules.roll_text(game, _i, stake())
+		if _t < ROLL_SECS:
+			return
+		_t = 0.0
+		if _i < game.rolls.size() - 1:
+			_i += 1
+		else:
+			state = "done"
+	elif state == "done" and _t >= DONE_SECS:
+		_finish({"stake": stake(), "win": game.win})
+
+func _on_busted(_lost: int) -> void:
+	_finish({})  # the bust ends the game; no stake changes hands
+
+func _finish(result: Dictionary) -> void:
+	if state == "closed":
+		return
+	state = "closed"
+	if is_inside_tree():
+		queue_free()
+	_cb.call(result)
