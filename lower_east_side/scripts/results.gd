@@ -1,6 +1,6 @@
 extends CanvasLayer
-## Results screen shown a moment after the goal: time, cash, busts and the best
-## time, with "Keep playing" and "New run". Pauses the game while it is up.
+## Results screen shown a moment after the goal: time, cash, busts, the best
+## time and how the run was played (cars, goods, card hands), with "Keep playing" and "New run". Pauses the game while it is up.
 
 const Settings := preload("res://scripts/settings.gd")
 const DELAY := 2.5  # seconds of the goal banner before this opens
@@ -76,7 +76,9 @@ func summary() -> String:
 	if new_best and record:
 		Settings.set_best_time(secs)
 	var best_text := "%s  (new best!)" % clock(secs) if new_best else clock(best)
-	return "Time  %s\nBest  %s\nCash  $%d\nBusts  %d" % [clock(secs), best_text, GameState.cash, GameState.busts]
+	return "Time  %s\nBest  %s\nCash  $%d\nBusts  %d\n\nCars hit  %d\nGoods sold  %d\nCard hands  %d won, %d lost" % [
+		clock(secs), best_text, GameState.cash, GameState.busts,
+		GameState.cars_hit, GameState.goods_sold, GameState.hands_won, GameState.hands_lost]
 
 func open() -> void:
 	# The pause menu may be up; take over from it.

@@ -41,6 +41,7 @@ func use(player) -> void:
 	marker.mesh.material.albedo_color = _paint.darkened(0.5)
 	var item: String = LOOT[randi() % LOOT.size()]
 	player.carry(item)
+	GameState.cars_hit += 1
 	GameState.add_heat(HEAT)
 	GameState.toast.emit("Grabbed a %s. Take it to the fence." % item)
 

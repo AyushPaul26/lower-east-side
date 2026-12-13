@@ -20,6 +20,11 @@ var owned := {}  # business id -> true
 var goal_done := false
 var elapsed := 0.0  # seconds of play in this run (pauses with the game)
 var busts := 0
+# How the run was played, for the results screen.
+var cars_hit := 0
+var goods_sold := 0
+var hands_won := 0
+var hands_lost := 0
 var run_seed := 0  # seeds placement, so a continued run puts things back where they were
 var _since_crime := 999.0
 var _bust_grace := 0.0
@@ -81,7 +86,8 @@ func heat_level() -> int:
 ## What GameState keeps in the save file.
 func to_save() -> Dictionary:
 	return {"cash": cash, "owned": owned.keys(), "goal_done": goal_done,
-		"elapsed": elapsed, "busts": busts, "seed": run_seed, "heat": heat}
+		"elapsed": elapsed, "busts": busts, "seed": run_seed, "heat": heat,
+		"cars_hit": cars_hit, "goods_sold": goods_sold, "hands_won": hands_won, "hands_lost": hands_lost}
 
 ## Restores a run from SaveGame.read(). Bad or missing fields keep their defaults.
 func load_save(d: Dictionary) -> void:
@@ -96,6 +102,10 @@ func load_save(d: Dictionary) -> void:
 	elapsed = maxf(float(secs), 0.0) if typeof(secs) in [TYPE_INT, TYPE_FLOAT] else 0.0
 	run_seed = SaveGame.num(d, "seed")
 	busts = maxi(SaveGame.num(d, "busts"), 0)
+	cars_hit = maxi(SaveGame.num(d, "cars_hit"), 0)
+	goods_sold = maxi(SaveGame.num(d, "goods_sold"), 0)
+	hands_won = maxi(SaveGame.num(d, "hands_won"), 0)
+	hands_lost = maxi(SaveGame.num(d, "hands_lost"), 0)
 	# Heat comes back too, so quitting isn't a way to shake the cops. It waits the
 	# usual delay before cooling, as if the last crime had just happened.
 	var h = d.get("heat")
@@ -114,6 +124,10 @@ func reset() -> void:
 	elapsed = 0.0
 	run_seed = 0
 	busts = 0
+	cars_hit = 0
+	goods_sold = 0
+	hands_won = 0
+	hands_lost = 0
 	_since_crime = 999.0
 	_bust_grace = 0.0
 	cash_changed.emit(cash)

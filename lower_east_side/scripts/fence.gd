@@ -28,6 +28,7 @@ func use(player) -> void:
 		return
 	var item: String = player.carrying
 	player.carry("")
+	GameState.goods_sold += 1
 	GameState.add_cash(_price(item), "sold " + item)
 
 func _price(item: String) -> int:

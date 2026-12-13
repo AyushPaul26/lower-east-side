@@ -122,7 +122,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`road_grid.gd`](lower_east_side/scripts/road_grid.gd) | Fast "is this on a street?" lookups |
 | [`signs.gd`](lower_east_side/scripts/signs.gd) | Street-corner and shop signs |
 | [`cop_director.gd`](lower_east_side/scripts/cop_director.gd) | Sends cops in, or away, as your heat changes |
-| [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts and the goal |
+| [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts, run counts and the goal |
 | [`player.gd`](lower_east_side/scripts/player.gd) | Movement, camera and controller bindings |
 | [`hud.gd`](lower_east_side/scripts/hud.gd) | Cash, heat, prompts and the card game's timing bar |
 | [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence, a business or a car to break into |

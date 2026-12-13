@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts"]
 
 var _failed := 0
 var _passed := 0
@@ -41,6 +41,7 @@ func _initialize() -> void:
 	await _test_traffic()
 	_test_map_failed()
 	await _test_register_full()
+	await _test_run_counts()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -512,6 +513,18 @@ func _test_results() -> void:
 	_check(gs2.busts == 2, "the bust count is saved")
 	gs2.reset()
 	_check(gs2.busts == 0, "a new run starts with no busts")
+	# #42: cars hit, goods sold and card hands are counted, saved and reset.
+	gs.cars_hit = 7
+	gs.goods_sold = 5
+	gs.hands_won = 3
+	gs.hands_lost = 2
+	gs2.load_save(gs.to_save())
+	_check([gs2.cars_hit, gs2.goods_sold, gs2.hands_won, gs2.hands_lost] == [7, 5, 3, 2], "the run counts are saved")
+	gs2.load_save({"cars_hit": "many", "goods_sold": -4})
+	_check(gs2.cars_hit == 0 and gs2.goods_sold == 0, "bad run counts in a save load as zero")
+	gs2.load_save(gs.to_save())
+	gs2.reset()
+	_check([gs2.cars_hit, gs2.goods_sold, gs2.hands_won, gs2.hands_lost] == [0, 0, 0, 0], "a new run starts with no counts")
 	gs.free()
 	gs2.free()
 	var real_path: String = Settings.path
@@ -534,6 +547,17 @@ func _test_results() -> void:
 	state.elapsed = 200.0
 	results.summary()
 	_check(Settings.best_time() == 200.0, "a faster finish sets a new best")
+	var counts := [state.cars_hit, state.goods_sold, state.hands_won, state.hands_lost]
+	state.cars_hit = 9
+	state.goods_sold = 8
+	state.hands_won = 4
+	state.hands_lost = 1
+	var text: String = results.summary()
+	_check("Cars hit  9" in text and "Goods sold  8" in text and "Card hands  4 won, 1 lost" in text, "the results screen shows how the run was played")
+	state.cars_hit = counts[0]
+	state.goods_sold = counts[1]
+	state.hands_won = counts[2]
+	state.hands_lost = counts[3]
 	Settings._values = {}
 	_check(Settings.best_time() == 200.0, "the best time is kept between sessions")
 	results.free()
@@ -805,3 +829,33 @@ func _test_register_full() -> void:
 	state.cash = cash_before
 	biz.free()
 	_finished.append("register_full")
+
+func _test_run_counts() -> void:
+	# #42: breaking into a car and selling at the fence are counted.
+	var state: Node = root.get_node("GameState")
+	var saved := [state.cars_hit, state.goods_sold, state.cash, state.heat]
+	var fake := GDScript.new()
+	fake.source_code = "extends Node\nvar carrying := \"\"\nfunc carry(item: String) -> void:\n\tcarrying = item\n"
+	fake.reload()
+	var player: Node = fake.new()
+	var car: Node3D = load("res://scripts/car_target.gd").new()
+	var fence: Node3D = load("res://scripts/fence.gd").new()
+	root.add_child(player)
+	root.add_child(car)
+	root.add_child(fence)
+	await process_frame
+	state.cars_hit = 0
+	state.goods_sold = 0
+	car.use(player)
+	car.use(player)  # already looted: not a second break-in
+	_check(state.cars_hit == 1 and player.carrying != "", "a break-in is counted once")
+	fence.use(player)
+	fence.use(player)  # nothing left to sell
+	_check(state.goods_sold == 1 and player.carrying == "", "a sale at the fence is counted once")
+	state.cars_hit = saved[0]
+	state.goods_sold = saved[1]
+	state.cash = saved[2]
+	state.heat = saved[3]
+	for n in [player, car, fence]:
+		n.free()
+	_finished.append("run_counts")
