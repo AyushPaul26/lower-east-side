@@ -132,6 +132,10 @@ func _next_street() -> void:
 	_dir = o[1]
 	_seg = o[2]
 
+## True if driving along segment e (from seg_ends()) takes the car further from the city.
+func _heading_out(e: Array, here: Vector2) -> bool:
+	return (e[1] - e[0]).dot(bounds.get_center() - here) < 0.0
+
 func _physics_process(delta: float) -> void:
 	if path.size() < 2:
 		return
@@ -150,8 +154,9 @@ func _physics_process(delta: float) -> void:
 		e = seg_ends()
 		seg_len = e[0].distance_to(e[1])
 	var here := Vector2(global_position.x, global_position.z)
-	if bounds.has_area() and not bounds.has_point(here) and _t > 1.0:
-		# Past the edge of the city: U-turn in place, back the way we came.
+	if bounds.has_area() and not bounds.has_point(here) and _t > 1.0 and _heading_out(e, here):
+		# Past the edge of the city: U-turn in place, back the way we came. Once turned,
+		# the car heads back in, so this doesn't fire again while it is still outside.
 		_t = maxf(seg_len - _t, 0.0)
 		_dir = -_dir
 	_apply()

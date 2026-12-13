@@ -677,6 +677,21 @@ func _test_traffic() -> void:
 	car.network = [a]
 	car._physics_process(60.0 / car.CRUISE)  # drives 60 m: past the 50 m end
 	_check(car._dir == -1 and car._t >= 0.0, "driving off a dead end turns the car around")
+	# #34: past the edge of the city the car turns around once and drives back in.
+	var long := {"pts": PackedVector2Array([Vector2(0, 0), Vector2(200, 0)]), "w": 10.0}
+	car.network = [long]
+	car.bounds = Rect2(-10, -20, 110, 40)  # the city ends at x = 100
+	car.start(long.pts, 5.0, 0, 1)
+	car._speed = car.CRUISE
+	var flips := 0
+	var was: int = car._dir
+	for i in 60 * 20:
+		car._physics_process(1.0 / 60.0)
+		if car._dir != was:
+			flips += 1
+			was = car._dir
+	_check(flips == 1 and car.global_position.x < 90.0, "a car past the city edge turns back once (%d turns, x %.1f)" % [flips, car.global_position.x])
+	car.bounds = Rect2()
 	car.free()
 	await process_frame
 	_finished.append("traffic")
