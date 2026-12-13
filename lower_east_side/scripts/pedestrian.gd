@@ -9,6 +9,7 @@ const CURB := 1.8  # metres outside the roadway edge
 const RESPAWN_DIST := 110.0  # this far from the player, move to a street near them
 const NEAR_MIN := 40.0
 const NEAR_MAX := 90.0
+const LOOK := 1.0  # metres ahead checked for a building before each step
 const CLOTHES := [Color(0.55, 0.12, 0.1), Color(0.12, 0.25, 0.5), Color(0.2, 0.35, 0.2), Color(0.6, 0.55, 0.45),
 	Color(0.15, 0.15, 0.17), Color(0.45, 0.3, 0.5), Color(0.7, 0.45, 0.15), Color(0.85, 0.85, 0.82)]
 
@@ -80,9 +81,24 @@ func _open(seg: int) -> bool:
 	var b := path[seg + 1]
 	return open_check.call(sidewalk_point(a, b, a.distance_to(b) * 0.5, half_width, side))
 
-## Walks dist metres along the sidewalk, turning back at the end of the street or
-## before a stretch whose sidewalk runs into a building.
+## Walks dist metres along the sidewalk, turning back at the end of the street,
+## before a stretch whose sidewalk runs into a building, or LOOK metres short of
+## a building part way along.
 func advance(dist: float) -> void:
+	var was := [_seg, _t, _dir]
+	_step(dist)
+	if open_check.is_valid() and not (_open_at(_t) and _open_at(_t + _dir * LOOK)):
+		_seg = was[0]
+		_t = was[1]
+		_dir = -was[2]
+	_place()
+
+func _open_at(t: float) -> bool:
+	var a := path[_seg]
+	var b := path[_seg + 1]
+	return open_check.call(sidewalk_point(a, b, clampf(t, 0.0, a.distance_to(b)), half_width, side))
+
+func _step(dist: float) -> void:
 	_t += dist * _dir
 	if _dir == 1 and _t > _seg_len():
 		if _seg + 1 < path.size() - 1 and _open(_seg + 1):
@@ -100,7 +116,6 @@ func advance(dist: float) -> void:
 		else:
 			_t = 0.0
 			_dir = 1
-	_place()
 
 ## The way the walker is facing, on the ground plane.
 func heading3() -> Vector3:

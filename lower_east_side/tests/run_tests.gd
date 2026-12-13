@@ -1440,10 +1440,22 @@ func _test_pedestrians() -> void:
 	_check(walker._seg == 1 and is_equal_approx(walker._t, 2.0), "walking carries on round the corner onto the next stretch")
 	walker.advance(20.0)
 	_check(walker._dir == -1 and walker._seg == 1, "at the end of the street the walker turns back")
-	walker.open_check = func(q: Vector2) -> bool: return q.y < 5.0  # a wall across the second stretch
+	walker.open_check = func(q: Vector2) -> bool: return not (q.x < 5.0 and q.y < 6.0)  # a building on the second stretch
 	walker.start(PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)]), 5.0, 0, 1.0, 1)
 	walker.advance(12.0)
 	_check(walker._seg == 0 and walker._dir == -1, "a stretch that runs into a building turns the walker back")
+	# A building across the middle of a stretch: the walker turns back before reaching it.
+	var stroller: Node3D = Ped.new()
+	stroller.open_check = func(q: Vector2) -> bool: return q.x < 8.0 or q.x > 12.0
+	stroller.start(PackedVector2Array([Vector2(0, 0), Vector2(20, 0)]), 5.0, 0, 1.0, 1)
+	var furthest := 0.0
+	var turned := false
+	for i in 300:
+		stroller.advance(0.1)
+		furthest = maxf(furthest, stroller.position.x)
+		turned = turned or stroller._dir == -1
+	_check(turned and furthest < 8.0, "a walker turns back before a building in the middle of a stretch (got to x=%.1f)" % furthest)
+	stroller.free()
 	var ahead: Vector3 = Vector3(walker.position.x, 0, walker.position.z) + walker.heading3() * 0.8
 	_check(walker.blocked_by(ahead) and not walker.blocked_by(ahead + walker.heading3() * 5.0) and not walker.blocked_by(walker.position - walker.heading3() * 0.8),
 		"a walker stops only for someone right in front")
