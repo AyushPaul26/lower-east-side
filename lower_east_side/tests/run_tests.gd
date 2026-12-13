@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence"]
 
 var _failed := 0
 var _passed := 0
@@ -46,6 +46,7 @@ func _initialize() -> void:
 	await _test_dice()
 	await _test_business()
 	await _test_card_table()
+	await _test_car_fence()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1120,3 +1121,58 @@ func _test_card_table() -> void:
 	for n in [player, hud, table]:
 		n.free()
 	_finished.append("card_table")
+
+func _test_car_fence() -> void:
+	# #46: a car is robbed once until it respawns, full hands take nothing, and the fence pays its list.
+	var state: Node = root.get_node("GameState")
+	var saved := [state.cash, state.heat, state.cars_hit, state.goods_sold]
+	var fake := GDScript.new()
+	fake.source_code = "extends Node\nvar carrying := \"\"\nfunc carry(item: String) -> void:\n\tcarrying = item\n"
+	fake.reload()
+	var player: Node = fake.new()
+	var car: Node3D = load("res://scripts/car_target.gd").new()
+	var fence: Node3D = load("res://scripts/fence.gd").new()
+	for n in [player, car, fence]:
+		root.add_child(n)
+	await process_frame
+	state.heat = 0.0
+	state.cars_hit = 0
+	player.carrying = "phone"
+	car.use(player)
+	_check(player.carrying == "phone" and state.cars_hit == 0 and state.heat == 0.0 and car.prompt(player).begins_with("Hands full"),
+		"with full hands a car gives nothing and keeps what you carry")
+	player.carrying = ""
+	var paint: Color = car.marker.mesh.material.albedo_color
+	car.use(player)
+	var item: String = player.carrying
+	_check(item != "" and state.cars_hit == 1 and state.heat == car.HEAT, "a break-in gives an item and adds heat")
+	player.carrying = ""
+	car.use(player)
+	_check(player.carrying == "" and state.cars_hit == 1 and state.heat == car.HEAT and car.prompt(player) == "",
+		"a looted car can't be robbed again")
+	car._process(car.RESPAWN - 1.0)
+	car.use(player)
+	_check(player.carrying == "", "a looted car stays empty until it respawns")
+	car._process(1.5)
+	_check(car.marker.mesh.material.albedo_color == paint, "a respawned car gets its own paint back")
+	car.use(player)
+	_check(player.carrying != "" and state.cars_hit == 2, "a respawned car can be robbed again")
+	var prices: Dictionary = fence.PRICES.duplicate()
+	prices["gold bar"] = 80  # anything not on the list
+	var paid_ok := true
+	for it in prices:
+		player.carrying = it
+		var before: int = state.cash
+		fence.use(player)
+		if state.cash - before != prices[it] or player.carrying != "":
+			paid_ok = false
+			printerr("  the fence paid $%d for %s" % [state.cash - before, it])
+	_check(paid_ok, "the fence pays its listed price for each item and $80 for anything else")
+	_check(car.LOOT.all(func(it): return fence.PRICES.has(it)), "the fence lists a price for everything a car can give")
+	state.cash = saved[0]
+	state.heat = saved[1]
+	state.cars_hit = saved[2]
+	state.goods_sold = saved[3]
+	for n in [player, car, fence]:
+		n.free()
+	_finished.append("car_fence")
