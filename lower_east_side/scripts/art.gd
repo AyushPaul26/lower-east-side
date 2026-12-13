@@ -245,6 +245,31 @@ static func stoop_dice() -> Node3D:
 	_box(n, Vector3(0.4, 0.3, 0.4), Vector3(-0.75, 0.15, 0.35), Color(0.2, 0.45, 0.25), 0.6)
 	return n
 
+## The middle of a model's roof, in relative_to's space: the average of its highest
+## vertices (within 5 cm of the top).
+static func roof_point(model: Node3D, relative_to: Node3D) -> Vector3:
+	var pts: Array[Vector3] = []
+	var to_local := relative_to.global_transform.affine_inverse()
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var xf: Transform3D = to_local * mi.global_transform
+		for s in mi.mesh.get_surface_count():
+			for v in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				pts.append(xf * v)
+	if pts.is_empty():
+		return Vector3.ZERO
+	var top := -INF
+	for p in pts:
+		top = maxf(top, p.y)
+	var sum := Vector3.ZERO
+	var n := 0
+	for p in pts:
+		if p.y > top - 0.05:
+			sum += p
+			n += 1
+	return sum / n
+
 ## A folding A-frame board for the sidewalk, chalk lettering on both faces.
 static func sidewalk_board(text: String) -> Node3D:
 	var n := Node3D.new()

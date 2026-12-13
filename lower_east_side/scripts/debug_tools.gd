@@ -219,6 +219,9 @@ func _autotest() -> void:
 	await get_tree().process_frame
 	var start_wp := get_tree().get_first_node_in_group("waypoint")
 	_check(start_wp != null and start_wp.target == "car", "a fresh run's waypoint points to a car to break into")
+	# The first three cars are plain, so their heat stays below a chase; a fourth tests an alarm.
+	for car in _placed.cars.slice(0, 3):
+		car.alarm = false
 	for car in _placed.cars.slice(0, 3):
 		p.global_position = car.global_position + Vector3(0, 0.5, 0)
 		await get_tree().create_timer(0.3).timeout
@@ -237,6 +240,19 @@ func _autotest() -> void:
 		log.call("sold")
 		_check(p.carrying == "" and GameState.cash > cash_before, "the fence buys the item")
 	_calm_down()
+	# #50: an alarm car gives pricier goods and much more heat.
+	var alarm_car = _placed.cars[3] if _placed.cars.size() > 3 else null
+	if alarm_car:
+		alarm_car.alarm = true
+		p.global_position = alarm_car.global_position + Vector3(0, 0.5, 0)
+		await get_tree().create_timer(0.3).timeout
+		log.call("alarm car prompt: " + alarm_car.prompt(p))
+		alarm_car.use(p)
+		log.call("alarm car -> carrying '%s'" % p.carrying)
+		_check(p.carrying in alarm_car.ALARM_LOOT and GameState.heat >= alarm_car.ALARM_HEAT - 0.5,
+			"an alarm car gives pricey goods and adds the alarm heat")
+		p.carry("")
+		_calm_down()
 	p.global_position = _placed.cards.global_position + Vector3(0, 0.5, 0)
 	await get_tree().create_timer(0.3).timeout
 	var cash_cards := GameState.cash

@@ -15,7 +15,7 @@ From that data the game generates:
 
 ## The loop
 
-- Break into parked cars (E) to grab goods, then carry them to the PAWN & GOLD fence to sell. Each break-in raises heat.
+- Break into parked cars (E) to grab goods, then carry them to the PAWN & GOLD fence to sell. Each break-in raises heat. A car with a blinking red light on the roof has an alarm: the goods are worth more, but it adds +30 heat instead of +14.
 - An arrow at the top of the screen points to the fence while you carry goods, and to the bodega when you can buy it or its register holds $100 or more, then to the laundromat the same way once the bodega is yours, and to the pizzeria once the laundromat is. Otherwise, while you are short of the bodega's price, it points to the nearest car you can break into. It hides when the place is on screen and within 40 m.
 - Run the FIND THE QUEEN card game: press E when the card is in the green zone; the yellow band between the white ticks pays more. You can't run it while cops are around. Esc > Card game assist slows the card and widens the zone.
 - Shoot STREET DICE on a stoop: pick a stake of $25, $50 or $100 (A/D, or the d-pad), then E to roll. 7 or 11 wins and 2, 3 or 12 loses; any other total is the point, rolled until it comes back (win) or a 7 (lose). A game raises heat either way, and it is closed while cops are around.

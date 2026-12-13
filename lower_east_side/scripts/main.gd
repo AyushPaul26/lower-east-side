@@ -363,11 +363,15 @@ func _spawn_gameplay() -> void:
 		pizzeria.sidewalk_sign = "SLICE $1"
 		_place(pizzeria, z[1], z[3])
 		placed["pizzeria"] = pizzeria
+	# Alarms come from their own generator, so they move nothing placed above.
+	var alarms := CarTarget.alarms_for(GameState.run_seed, cars.size())
+	for i in cars.size():
+		cars[i].alarm = alarms[i]
 	for key in BUSINESSES:
 		if placed.has(key) and _saved_businesses.has(key):
 			var st: Dictionary = _saved_businesses[key]
 			placed[key].restore(st.get("owned") == true, SaveGame.num(st, "register"))
-	print("GAMEPLAY_SPAWNED bodega=%s laundromat=%s pizzeria=%s cards=%s dice=%s fence=%s cars=%d" % [placed.has("bodega"), placed.has("laundromat"), placed.has("pizzeria"), placed.has("cards"), placed.has("dice"), placed.has("fence"), cars.size()])
+	print("GAMEPLAY_SPAWNED bodega=%s laundromat=%s pizzeria=%s cards=%s dice=%s fence=%s cars=%d alarms=%d" % [placed.has("bodega"), placed.has("laundromat"), placed.has("pizzeria"), placed.has("cards"), placed.has("dice"), placed.has("fence"), cars.size(), alarms.count(true)])
 	_placed = placed
 	var waypoint := Waypoint.new()
 	waypoint.player = _player

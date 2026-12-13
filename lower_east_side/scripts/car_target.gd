@@ -5,11 +5,33 @@ const Controls := preload("res://scripts/controls.gd")
 const LOOT := ["car stereo", "laptop bag", "GPS unit", "sunglasses case", "phone"]
 const RESPAWN := 75.0
 const HEAT := 14.0
+# About one parked car in four has an alarm: pricier goods, but it screams.
+const ALARM_CHANCE := 0.25
+const ALARM_HEAT := 30.0
+const ALARM_LOOT := ["laptop bag", "phone"]
+
+var alarm := false:
+	set(on):
+		alarm = on
+		if _light:
+			_light.visible = on and not looted
 
 var looted := false
 var _timer := 0.0
 var _model: Node3D
 var _paint := Color.WHITE  # marker colour before a break-in
+var _light: MeshInstance3D  # the blinking dash light of an alarm car
+var _blink := 0.0
+
+## Which of count parked cars have alarms, from the run seed alone, so a continued
+## run has the same ones and drawing them moves nothing else the seed places.
+static func alarms_for(seed: int, count: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed, "car alarms"])
+	var out := []
+	for i in count:
+		out.append(rng.randf() < ALARM_CHANCE)
+	return out
 
 func _ready() -> void:
 	var colors := [Color(0.2, 0.25, 0.4), Color(0.5, 0.1, 0.1), Color(0.75, 0.75, 0.72), Color(0.1, 0.1, 0.1), Color(0.75, 0.6, 0.2)]
@@ -23,13 +45,28 @@ func _ready() -> void:
 		add_child(holder)
 		marker.visible = false
 		_model = holder
+	_light = MeshInstance3D.new()
+	var bulb := BoxMesh.new()
+	bulb.size = Vector3(0.2, 0.1, 0.2)
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(1, 0.05, 0.05)
+	glow.emission_enabled = true
+	glow.emission = Color(1, 0.1, 0.05)
+	glow.emission_energy_multiplier = 4.0
+	bulb.material = glow
+	_light.mesh = bulb
+	_light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# On the roof: the car models have solid windows, so a dash light wouldn't show.
+	_light.position = Art.roof_point(_model, self) + Vector3(0, 0.03, 0) if _model else Vector3(0, 1.45, 0)
+	_light.visible = alarm
+	add_child(_light)
 
 func prompt(player) -> String:
 	if looted:
 		return ""
 	if player.carrying != "":
 		return "Hands full. Sell the %s first" % player.carrying
-	return "%s: Break into car" % Controls.use_key()
+	return "%s: Break into car%s" % [Controls.use_key(), " (alarm!)" if alarm else ""]
 
 func use(player) -> void:
 	if looted or player.carrying != "":
@@ -39,11 +76,18 @@ func use(player) -> void:
 	Art.play(get_tree(), "break_in")
 	_paint = marker.mesh.material.albedo_color
 	marker.mesh.material.albedo_color = _paint.darkened(0.5)
-	var item: String = LOOT[randi() % LOOT.size()]
+	var pool: Array = ALARM_LOOT if alarm else LOOT
+	var item: String = pool[randi() % pool.size()]
 	player.carry(item)
 	GameState.cars_hit += 1
-	GameState.add_heat(HEAT)
-	GameState.toast.emit("Grabbed a %s. Take it to the fence." % item)
+	_light.visible = false
+	if alarm:
+		Art.play(get_tree(), "alert")
+		GameState.add_heat(ALARM_HEAT)
+		GameState.toast.emit("The alarm is going off! Grabbed a %s. Get it to the fence." % item)
+	else:
+		GameState.add_heat(HEAT)
+		GameState.toast.emit("Grabbed a %s. Take it to the fence." % item)
 
 func _process(delta: float) -> void:
 	if looted:
@@ -52,3 +96,7 @@ func _process(delta: float) -> void:
 			looted = false
 			# Restore the stored colour: lightened() does not undo darkened().
 			marker.mesh.material.albedo_color = _paint
+			_light.visible = alarm
+	elif alarm:
+		_blink += delta
+		_light.visible = fmod(_blink, 1.0) < 0.5

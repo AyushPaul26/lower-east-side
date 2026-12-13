@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm"]
 
 var _failed := 0
 var _passed := 0
@@ -49,6 +49,7 @@ func _initialize() -> void:
 	await _test_car_fence()
 	_test_cop_count()
 	_test_pizzeria()
+	await _test_car_alarm()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1272,3 +1273,48 @@ func _test_pizzeria() -> void:
 	_check(plain.find_children("*", "Label3D", true, false).all(func(l): return l.text != "SLICE $1"), "a business without a board text has no board")
 	plain.free()
 	_finished.append("pizzeria")
+
+func _test_car_alarm() -> void:
+	# #50: some parked cars have alarms: better loot and much more heat.
+	var CarTargetScript = load("res://scripts/car_target.gd")
+	var picks: Array = CarTargetScript.alarms_for(777, 400)
+	_check(picks == CarTargetScript.alarms_for(777, 400), "alarm cars depend only on the run seed")
+	var share := picks.count(true) / 400.0
+	_check(share > 0.17 and share < 0.33, "about one car in four has an alarm (%.2f)" % share)
+	_check(CarTargetScript.alarms_for(777, 3) == picks.slice(0, 3), "the first cars get the same alarms however many there are")
+	var state: Node = root.get_node("GameState")
+	var saved := [state.heat, state.cars_hit]
+	var fake := GDScript.new()
+	fake.source_code = "extends Node\nvar carrying := \"\"\nfunc carry(item: String) -> void:\n\tcarrying = item\n"
+	fake.reload()
+	var player: Node = fake.new()
+	var car: Node3D = CarTargetScript.new()
+	root.add_child(player)
+	root.add_child(car)
+	await process_frame
+	car.alarm = true
+	_check("alarm" in car.prompt(player), "an alarm car's prompt warns about the alarm")
+	var items := {}
+	for i in 30:
+		state.heat = 0.0
+		player.carrying = ""
+		car.looted = false
+		car.use(player)
+		items[player.carrying] = true
+	_check(state.heat == car.ALARM_HEAT, "an alarm car adds the alarm heat")
+	_check(items.keys().all(func(it): return it in car.ALARM_LOOT), "an alarm car only gives the pricey goods (%s)" % ", ".join(items.keys()))
+	var fence_prices: Dictionary = load("res://scripts/fence.gd").PRICES
+	var cheapest_alarm: int = car.ALARM_LOOT.map(func(it): return fence_prices[it]).min()
+	_check(car.LOOT.filter(func(it): return not it in car.ALARM_LOOT).all(func(it): return fence_prices[it] < cheapest_alarm), "alarm loot is worth more than the rest")
+	car._process(car.RESPAWN + 1.0)
+	_check(car.alarm and not car.looted, "a respawned alarm car still has its alarm")
+	car.alarm = false
+	state.heat = 0.0
+	player.carrying = ""
+	car.use(player)
+	_check(state.heat == car.HEAT and not ("alarm" in car.prompt(player)), "a car without an alarm adds the usual heat")
+	state.heat = saved[0]
+	state.cars_hit = saved[1]
+	player.free()
+	car.free()
+	_finished.append("car_alarm")
