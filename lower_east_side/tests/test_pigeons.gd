@@ -108,6 +108,15 @@ static func _flocks(t: SceneTree) -> void:
 				stray += 1
 	t._check(stray == 0 and p.scatters == 0, "left alone, the birds peck about on the ground by their spot")
 	t._check(p.drawn() == p.bird_count(), "every bird on the ground is drawn (%d)" % p.drawn())
+	# The buffer holds each bird's turn, tilt, size and place, as a Transform3D would.
+	var b0: Dictionary = p.flocks[0].birds[0]
+	b0.yaw = 0.7
+	b0.pitch = 0.4
+	p._update_mesh()
+	var want := Transform3D((Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, 0.4)).scaled(Vector3.ONE * b0.s), b0.p)
+	var got := Transform3D(Basis(Vector3(p._buf[0], p._buf[4], p._buf[8]), Vector3(p._buf[1], p._buf[5], p._buf[9]),
+		Vector3(p._buf[2], p._buf[6], p._buf[10])), Vector3(p._buf[3], p._buf[7], p._buf[11]))
+	t._check(got.is_equal_approx(want), "a bird's transform goes into the MultiMesh buffer intact")
 	var pecked := false
 	for f in p.flocks:
 		for b in f.birds:

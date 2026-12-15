@@ -67,6 +67,7 @@ var dark_override := -1.0  # 0..1 for tests; below 0 follows day_night.gd
 var rain_override := -1.0  # 0..1 for tests; below 0 follows weather.gd
 
 var _mm: MultiMesh
+var _buf := PackedFloat32Array()  # MAX_BIRDS x 16 floats, uploaded once a frame
 var _check_t := 0.0
 var _manage_t := 0.0
 var _from := Vector2.INF  # the player's position at the last check
@@ -168,10 +169,10 @@ static func _shuffle(a: Array, r: RandomNumberGenerator) -> void:
 static func bird_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var grey := Color(0.56, 0.58, 0.64)
-	var dark := Color(0.3, 0.31, 0.36)
+	var grey := Color(0.4, 0.42, 0.48)
+	var dark := Color(0.19, 0.2, 0.24)
 	_blob(st, Vector3(0, 0.13, -0.01), Vector3(0.075, 0.068, 0.13), grey, 0.0, -0.25)  # body, tail end lower
-	_blob(st, Vector3(0, 0.18, 0.07), Vector3(0.05, 0.05, 0.05), Color(0.36, 0.45, 0.42), 1.0)  # neck, a green sheen
+	_blob(st, Vector3(0, 0.18, 0.07), Vector3(0.05, 0.05, 0.05), Color(0.22, 0.34, 0.3), 1.0)  # neck, a green sheen
 	_blob(st, Vector3(0, 0.215, 0.095), Vector3(0.04, 0.043, 0.046), dark, 1.0)  # head
 	var beak := Color(0.18, 0.16, 0.15)
 	var tip := Vector3(0, 0.205, 0.165)
@@ -262,6 +263,7 @@ func _ready() -> void:
 	_mm.mesh = bird_mesh()
 	_mm.instance_count = MAX_BIRDS
 	_mm.visible_instance_count = 0
+	_buf.resize(MAX_BIRDS * 16)
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "Birds"
 	mi.multimesh = _mm
@@ -333,7 +335,10 @@ func _rain() -> float:
 	if rain_override >= 0.0:
 		return rain_override
 	var w: Node = get_tree().get_first_node_in_group("weather") if is_inside_tree() else null
-	return float(w.rain) if w and "rain" in w else 0.0
+	if w == null or not "rain" in w:
+		return 0.0
+	# A held shower (--rain) counts from the start, before weather.gd's first frame sets `rain`.
+	return maxf(float(w.rain), float(w.forced) if "forced" in w else 0.0)
 
 static func _xz(v: Vector3) -> Vector2:
 	return Vector2(v.x, v.z)
@@ -488,7 +493,7 @@ func _add_flock(min_d: float, max_d: float, view_dir: Vector2) -> Dictionary:
 		f.birds.append({"p": Vector3(at.x, 0.0, at.y), "yaw": rng.randf() * TAU, "v": Vector3.ZERO,
 			"mode": IDLE, "t": rng.randf_range(0.0, 1.5), "goal": at, "phase": rng.randf() * TAU,
 			"head": 0.0, "wing": 0.0, "open": 0.0, "pitch": 0.0, "s": rng.randf_range(0.9, 1.1),
-			"shade": rng.randf_range(0.75, 1.15), "from": Vector3.ZERO, "to": Vector3.ZERO})
+			"shade": rng.randf_range(0.7, 1.1), "from": Vector3.ZERO, "to": Vector3.ZERO})
 	flocks.append(f)
 	return f
 
@@ -499,7 +504,7 @@ func _find_spot(from: Vector2, min_d: float, max_d: float, avoid: Array, view_di
 		if _ok(spots[i].p):
 			return spots[i]
 		tries += 1
-		if tries >= 12:
+		if tries >= 24:
 			break
 	return {}
 
@@ -627,6 +632,8 @@ func _land(f: Dictionary, delta: float) -> void:
 			b.mode = IDLE
 			b.t = rng.randf_range(0.2, 1.0)
 
+## Writes every bird drawn this frame into the MultiMesh in one upload: per bird a
+## 3x4 transform (rows) and its custom data, 16 floats.
 func _update_mesh() -> void:
 	if _mm == null:
 		return
@@ -637,10 +644,34 @@ func _update_mesh() -> void:
 		for b in f.birds:
 			if i >= MAX_BIRDS:
 				break
-			var basis := Basis(Vector3.UP, b.yaw) * Basis(Vector3.RIGHT, b.pitch)
-			_mm.set_instance_transform(i, Transform3D(basis.scaled(Vector3.ONE * b.s), b.p))
-			_mm.set_instance_custom_data(i, Color(b.head, b.wing, b.open, b.shade))
+			var sy := sin(b.yaw)
+			var cy := cos(b.yaw)
+			var sp := sin(b.pitch)
+			var cp := cos(b.pitch)
+			var s: float = b.s
+			var p: Vector3 = b.p
+			var k := i * 16
+			# The basis is the yaw turn after the pitch: columns x (cy, 0, -sy),
+			# y (sp sy, cp, sp cy), z (cp sy, -sp, cp cy), scaled by s.
+			_buf[k] = cy * s
+			_buf[k + 1] = sp * sy * s
+			_buf[k + 2] = cp * sy * s
+			_buf[k + 3] = p.x
+			_buf[k + 4] = 0.0
+			_buf[k + 5] = cp * s
+			_buf[k + 6] = -sp * s
+			_buf[k + 7] = p.y
+			_buf[k + 8] = -sy * s
+			_buf[k + 9] = sp * cy * s
+			_buf[k + 10] = cp * cy * s
+			_buf[k + 11] = p.z
+			_buf[k + 12] = b.head
+			_buf[k + 13] = b.wing
+			_buf[k + 14] = b.open
+			_buf[k + 15] = b.shade
 			i += 1
+	if i > 0 or _mm.visible_instance_count > 0:
+		RenderingServer.multimesh_set_buffer(_mm.get_rid(), _buf)
 	_mm.visible_instance_count = i
 
 ## How many birds are drawn this frame.
