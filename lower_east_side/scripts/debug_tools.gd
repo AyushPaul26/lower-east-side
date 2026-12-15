@@ -614,6 +614,10 @@ func _autotest() -> void:
 		waited += 0.1
 	log.call("after %.1fs, heat level %d, cops %d" % [waited, GameState.heat_level(), get_tree().get_nodes_in_group("cops").size()])
 	_check(get_tree().get_nodes_in_group("cops").size() > 0, "cops come within 1.5 s when heat is above 50")
+	var patrols := get_tree().get_nodes_in_group("patrol")
+	_check(patrols.size() == 1, "one patrol car drives the streets (got %d)" % patrols.size())
+	if patrols.size() == 1:
+		_check(patrols[0].lights, "the patrol car runs its lights while you're wanted")
 	# Clear the chase first, so a bust can't change the cash checks below.
 	_calm_down()
 	GameState.add_cash(600 - GameState.cash if GameState.cash < 600 else 0)
