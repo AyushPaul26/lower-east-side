@@ -4,10 +4,73 @@ extends RefCounted
 
 const GROUP := "playtest"
 const Car := preload("res://scripts/traffic_car.gd")
+const Ped := preload("res://scripts/pedestrian.gd")
+const Pick := preload("res://scripts/pickpocket.gd")
 
 static func run(t: SceneTree) -> void:
 	_horn_sidewalk(t)
+	_pickpocket_hints(t)
 	t._finished.append(GROUP)
+
+## Lingering by a walker with no prompt says why: in front of them, or already lifted.
+static func _pickpocket_hints(t: SceneTree) -> void:
+	var state: Node = t.root.get_node("GameState")
+	var saved := [state.cash, state.heat, state.wallets]
+	var victim: Node3D = Ped.new()
+	t.root.add_child(victim)
+	victim.start(PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)]), 5.0, 0, 1.0, 1, 100.0)
+	var pick: Area3D = victim.pickpocket
+	pick.notice_chance = 0.0
+	var src := GDScript.new()
+	src.source_code = "extends Node3D\nvar _nearby := []\n"
+	src.reload()
+	var player: Node3D = src.new()
+	t.root.add_child(player)
+	var f := Vector3(1, 0, 0)
+	player.global_position = victim.global_position + f
+	t._check(pick.prompt(player) == "" and "behind" in pick.hint(player), "from the front, no prompt but a hint to come up from behind (got '%s')" % pick.hint(player))
+	player.global_position = victim.global_position - f
+	t._check(pick.hint(player) == "", "no hint from behind, where the prompt offers the lift")
+	pick.use(player)
+	t._check(pick.prompt(player) == "" and "lifted" in pick.hint(player).to_lower(), "a walker already lifted says so (got '%s')" % pick.hint(player))
+	player.global_position = victim.global_position - f * 3.0
+	t._check(pick.hint(player) == "", "no hint out of reach")
+	player.global_position = victim.global_position + f
+	var stub := GDScript.new()
+	stub.source_code = "extends Node3D\nfunc prompt(_p) -> String:\n\treturn \"E: Break in\"\n"
+	stub.reload()
+	var car: Node3D = stub.new()
+	player._nearby.append(car)
+	t._check(pick.hint(player) == "", "no hint over something else's prompt close by")
+	player._nearby.clear()
+	car.free()
+	# The hint comes as a toast once you linger, and not again straight away.
+	var toasts := []
+	var on_toast := func(s: String): toasts.append(s)
+	state.toast.connect(on_toast)
+	Pick._hint_at = -1000.0
+	pick.cooldown = 0.0
+	pick._player = player
+	pick._linger = 0.0
+	pick._process(0.5)
+	t._check(toasts.is_empty(), "no hint the moment a walker passes")
+	pick._process(0.5)
+	t._check(toasts.size() == 1 and "behind" in toasts[0], "lingering in front of a walker gives the hint (got %s)" % str(toasts))
+	pick._process(1.0)
+	var other: Node3D = Ped.new()
+	t.root.add_child(other)
+	other.start(PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)]), 5.0, 0, 1.0, 1, 100.0)
+	other.pickpocket._player = player
+	other.pickpocket._process(1.0)
+	t._check(toasts.size() == 1, "and not again for a while, from anyone")
+	state.toast.disconnect(on_toast)
+	Pick._hint_at = -1000.0
+	victim.free()
+	other.free()
+	player.free()
+	state.cash = saved[0]
+	state.heat = saved[1]
+	state.wallets = saved[2]
 
 ## A street along x ending at a T-junction with a street along z at x = 50, both 10 m wide.
 static func _horn_sidewalk(t: SceneTree) -> void:

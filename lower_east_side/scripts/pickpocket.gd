@@ -27,6 +27,13 @@ var victim: Node3D  # the pedestrian this rides on
 var notice_chance := NOTICE_CHANCE  # tests set 0 or 1
 var rng := RandomNumberGenerator.new()
 var cooldown := 0.0  # seconds left before this walker has a wallet again
+# Hints: a player who stays within reach without a prompt for HINT_AFTER seconds is
+# told why (from the front, or already lifted), at most once every HINT_GAP seconds.
+const HINT_AFTER := 0.8
+const HINT_GAP := 30.0
+static var _hint_at := -1000.0
+var _player: Node3D  # the player, while within reach
+var _linger := 0.0
 
 func _ready() -> void:
 	collision_layer = 0
@@ -38,8 +45,15 @@ func _ready() -> void:
 	cs.shape = sph
 	cs.position.y = 1.0
 	add_child(cs)
-	body_entered.connect(func(b): if b.has_method("set_nearby"): b.set_nearby(self, true))
-	body_exited.connect(func(b): if b.has_method("set_nearby"): b.set_nearby(self, false))
+	body_entered.connect(func(b):
+		if b.has_method("set_nearby"):
+			b.set_nearby(self, true)
+			_player = b)
+	body_exited.connect(func(b):
+		if b.has_method("set_nearby"):
+			b.set_nearby(self, false)
+			_player = null
+			_linger = 0.0)
 	rng.randomize()
 
 ## True if a player at player_pos can reach a walker at ped_pos facing heading
@@ -77,6 +91,32 @@ func prompt(player) -> String:
 		return ""
 	return "%s: Lift wallet" % Controls.use_key()
 
+## Why a walker within reach can't be lifted: in front of them, or already lifted.
+## Empty when there is nothing to say (out of reach, running), or when something
+## else close by has a prompt, so it never talks over that.
+func hint(player) -> String:
+	if victim == null or not is_instance_valid(victim) or victim.fleeing() or victim.path.size() < 2 or can_lift(player):
+		return ""
+	var d: Vector3 = player.global_position - victim.global_position
+	if Vector2(d.x, d.z).length() > REACH or _other_prompt(player):
+		return ""
+	if cooldown > 0.0:
+		return "Already lifted. Try someone else."
+	return "They'd see you. Come up from behind to lift a wallet."
+
+func _other_prompt(player) -> bool:
+	var nearby = player.get("_nearby")
+	if nearby == null:
+		return false
+	for t in nearby:
+		if t == self or not is_instance_valid(t):
+			continue
+		# Another walker counts only if it can be lifted; its hint mustn't win either.
+		var busy: bool = t.can_lift(player) if t.has_method("hint") else t.prompt(player) != ""
+		if busy:
+			return true
+	return false
+
 func use(player) -> void:
 	if not can_lift(player):
 		return
@@ -109,3 +149,16 @@ func cop_near(at: Vector3) -> bool:
 func _process(delta: float) -> void:
 	if cooldown > 0.0:
 		cooldown = maxf(cooldown - delta, 0.0)
+	# Someone who lingers by a walker with no prompt is told why, now and then.
+	var why := hint(_player) if _player != null and is_instance_valid(_player) else ""
+	_linger = _linger + delta if why != "" else 0.0
+	if _linger >= HINT_AFTER and hint_due(Time.get_ticks_msec() / 1000.0):
+		_linger = -INF  # once per stay
+		GameState.toast.emit(why)
+
+## True, and starts the wait, if no hint has been given for HINT_GAP seconds.
+static func hint_due(now: float) -> bool:
+	if now - _hint_at < HINT_GAP:
+		return false
+	_hint_at = now
+	return true
