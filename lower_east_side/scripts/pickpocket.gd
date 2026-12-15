@@ -9,12 +9,15 @@ extends Interactable
 const Controls := preload("res://scripts/controls.gd")
 const Pedestrian := preload("res://scripts/pedestrian.gd")
 
-const PAY_MIN := 15
-const PAY_MAX := 60
-const HEAT := 6.0  # a quiet crime: less than a break-in (14), like a package pickup
+# The slow, safe money: about 3 lifts a minute at $20 is $60 a minute, under a package
+# run (~$95) or a car and the fence (~$140), and the heat it draws decays faster than
+# it builds, so a careful pickpocket stays calm (tests/test_rainpick.gd checks this).
+const PAY_MIN := 10
+const PAY_MAX := 30
+const HEAT := 4.0  # a quiet crime: well under a break-in (14) or a package pickup (6)
 const REACH := 1.6  # metres from the walker's centre
 const FRONT_DOT := 0.5  # within 60 degrees of the way they face is "in front": they'd see you
-const COOLDOWN := 120.0  # seconds before the same walker can be lifted again
+const COOLDOWN := 180.0  # seconds before the same walker can be lifted again
 const NOTICE_CHANCE := 0.25
 const NOTICED_HEAT := 8.0  # a shout on top of HEAT, before heat_scale
 const COP_HEAT := 10.0  # more again if a cop is within COP_DIST when they shout
@@ -53,6 +56,14 @@ static func reachable(ped_pos: Vector3, heading: Vector3, player_pos: Vector3) -
 ## The heat a noticed lift adds on top of HEAT, before heat_scale.
 static func shout_heat(cop_near: bool) -> float:
 	return NOTICED_HEAT + (COP_HEAT if cop_near else 0.0)
+
+## The average take of a lift.
+static func expected_pay() -> float:
+	return (PAY_MIN + PAY_MAX) / 2.0
+
+## The average heat of a lift, before heat_scale and witnesses.
+static func expected_heat(cop_near := false) -> float:
+	return HEAT + NOTICE_CHANCE * shout_heat(cop_near)
 
 func can_lift(player) -> bool:
 	if victim == null or not is_instance_valid(victim) or cooldown > 0.0 or victim.fleeing():

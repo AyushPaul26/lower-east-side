@@ -13,6 +13,8 @@ uniform float concrete_tile = 3.0;
 uniform float slab = 1.5;   // sidewalk slab size in metres
 // 0 dry, 1 soaked (set by weather.gd): darker, glossier, with puddles on the asphalt.
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;
+// 0 dry, 1 pouring (weather.gd): rings spreading on the puddles while it rains.
+uniform float raining : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 wpos;
 
@@ -46,6 +48,21 @@ void fragment() {
 		if (has_asphalt) {
 			c = texture(asphalt_tex, p / asphalt_tile).rgb * 0.8;
 		}
+		float rough = 0.9;
+		float puddle = 0.0;
+		if (wetness > 0.001) {
+			// Puddles gather in patches, and only once the street is properly wet.
+			// The edge widens with distance (fwidth), so far puddles blur rather than speckle.
+			float n = vnoise(p * 0.3) * 0.75 + vnoise(p * 1.1) * 0.25;
+			float aa = fwidth(n) * 1.5;
+			puddle = smoothstep(0.57 - aa, 0.72 + aa, n);
+			puddle *= smoothstep(0.3, 0.9, wetness);
+			// Wet asphalt goes darker; the gloss and the reflections do the rest.
+			c *= mix(1.0, 0.6, wetness);
+			c *= 1.0 - 0.25 * puddle;
+			rough = mix(mix(rough, 0.25, wetness), 0.05, puddle);
+		}
+		// Lane paint is laid after the asphalt darkens, so it stays readable in the wet.
 		if (hw > 4.0) {
 			float along = ruv.x;
 			float across = ruv.y;
@@ -54,16 +71,21 @@ void fragment() {
 			float centre = (1.0 - step(0.06, abs(across))) * dash;
 			float park = 1.0 - step(0.06, abs(abs(across) - (hw - 2.5)));
 			float m = max(centre, park);
-			c = mix(c, vec3(0.75, 0.74, 0.7), m * 0.85);
+			c = mix(c, vec3(0.75, 0.74, 0.7) * mix(1.0, 0.8, wetness), m * 0.85);
+			rough = mix(rough, max(rough, 0.45), m);  // paint never mirrors like a puddle
+			puddle *= 1.0 - m;
 		}
-		float rough = 0.9;
-		if (wetness > 0.001) {
-			// Puddles gather in patches, and only once the street is properly wet.
-			float puddle = smoothstep(0.55, 0.75, vnoise(p * 0.3) * 0.7 + vnoise(p * 1.3) * 0.3);
-			puddle *= smoothstep(0.3, 0.9, wetness);
-			c *= mix(1.0, 0.5, wetness);
-			c *= 1.0 - 0.25 * puddle;
-			rough = mix(mix(rough, 0.22, wetness), 0.03, puddle);
+		if (raining > 0.01 && puddle > 0.01) {
+			// One ring at a time in each 0.5 m cell, at a random spot and phase, spreading
+			// and fading over a second: it only bends the normal, so it shows in the gloss.
+			vec2 q = p * 2.0;
+			vec2 cell = floor(q);
+			vec2 d = fract(q) - 0.5 - (vec2(hash(cell + 3.1), hash(cell + 7.7)) - 0.5) * 0.5;
+			float t = fract(TIME * 1.3 + hash(cell));
+			float r = length(d);
+			float ring = sin((r - t * 0.45) * 60.0) * smoothstep(0.06, 0.0, abs(r - t * 0.45)) * (1.0 - t);
+			vec2 g = d / max(r, 0.001) * ring * 0.35 * raining * puddle;
+			NORMAL = normalize((VIEW_MATRIX * vec4(normalize(vec3(g.x, 1.0, g.y)), 0.0)).xyz);
 		}
 		ALBEDO = c;
 		ROUGHNESS = rough;
