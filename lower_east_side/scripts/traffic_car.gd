@@ -2,9 +2,49 @@ extends AnimatableBody3D
 ## A car driving the street network: follows one street polyline in its right-hand lane,
 ## U-turns at the end, slows for the player and for the car ahead.
 
+const StreetLights := preload("res://scripts/street_lights.gd")
 const LENGTH := 4.4
 const CRUISE := 8.5  # m/s, about 19 mph: side-street traffic
 const LOOKAHEAD := 9.0
+const BEAM := 8.0  # how far ahead the headlights light the road
+
+## How lit the car lights are, 0 by day to 1 at night. day_night.gd sets it through lights_on().
+static var lit := 0.0
+static var _light_mats := []  # headlights, tail lights, beam on the road: shared by every car
+
+## Sets every car's headlights and tail lights, from 0 (day, off) to 1 (night).
+static func lights_on(d: float) -> void:
+	if (d > 0.01) != (lit > 0.01):
+		# Switch the car lights on or off: by day they draw nothing at all.
+		var tree := Engine.get_main_loop() as SceneTree
+		if tree:
+			for c in tree.get_nodes_in_group("traffic"):
+				if c.light_mesh:
+					c.light_mesh.visible = d > 0.01
+	lit = d
+	var m := light_materials()
+	m[0].emission_energy_multiplier = 4.0 * d
+	m[1].emission_energy_multiplier = 3.0 * d
+	m[2].albedo_color = Color(0.6 * d, 0.55 * d, 0.45 * d)  # additive: alpha stays 1
+
+static func light_materials() -> Array:
+	if _light_mats.is_empty():
+		for c in [Color(1.0, 0.95, 0.82), Color(1.0, 0.08, 0.04)]:
+			var m := StandardMaterial3D.new()
+			m.albedo_color = c * 0.5
+			m.emission_enabled = true
+			m.emission = c
+			m.emission_energy_multiplier = 0.0
+			_light_mats.append(m)
+		var beam := StandardMaterial3D.new()
+		beam.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		beam.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		beam.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		beam.cull_mode = BaseMaterial3D.CULL_DISABLED
+		beam.albedo_texture = StreetLights.radial_glow(Vector2(0.5, 0.0), Vector2(0.5, 1.0))
+		beam.albedo_color = Color.BLACK
+		_light_mats.append(beam)
+	return _light_mats
 
 var path: PackedVector2Array  # street centreline
 var half_width := 5.0
@@ -16,6 +56,7 @@ var _engine: AudioStreamPlayer3D
 var player: Node3D
 var bounds := Rect2()  # turn around when leaving this (the built-up area)
 var network: Array = []  # every drivable street: [{pts, w}], for turning at corners
+var light_mesh: MeshInstance3D  # headlights, tail lights and their beam, shown only after dark
 
 func _ready() -> void:
 	add_to_group("traffic")
@@ -27,11 +68,15 @@ func _ready() -> void:
 	col.position.y = 0.7
 	add_child(col)
 	var model := Art.car_model()
+	var body := AABB(Vector3(-0.95, 0.0, -LENGTH * 0.5), box.size)
 	if model:
 		var holder := Node3D.new()
 		holder.add_child(model)
 		Art.fit(holder, LENGTH)
 		add_child(holder)
+		var fitted := Art._aabb(holder, Transform3D.IDENTITY)  # in car space
+		if fitted.size != Vector3.ZERO:
+			body = fitted
 	else:
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
@@ -39,6 +84,11 @@ func _ready() -> void:
 		mi.mesh = bm
 		mi.position.y = 0.7
 		add_child(mi)
+	light_mesh = MeshInstance3D.new()
+	light_mesh.mesh = car_lights(body)
+	light_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	light_mesh.visible = lit > 0.01
+	add_child(light_mesh)
 	var s: AudioStream = Art.res(Art.SFX + "engine.ogg")
 	if s:
 		if s is AudioStreamOggVorbis:
@@ -51,6 +101,41 @@ func _ready() -> void:
 		add_child(_engine)
 		_engine.play(randf() * 6.0)
 	_speed = CRUISE
+
+## One mesh for a car's lights, fitted to its body (car space, +Z forward): two
+## headlights on the front, two tail lights on the back, and the beam on the road.
+static func car_lights(body: AABB) -> ArrayMesh:
+	var mats := light_materials()
+	var y := body.position.y + body.size.y * 0.3
+	var x := body.size.x * 0.32
+	var cx := body.position.x + body.size.x * 0.5
+	var front := body.end.z + 0.01
+	var back := body.position.z - 0.01
+	var mesh := ArrayMesh.new()
+	var lamp := BoxMesh.new()
+	lamp.size = Vector3(0.38, 0.18, 0.04)
+	for k in 2:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for sx in [-1.0, 1.0]:
+			st.append_from(lamp, 0, Transform3D(Basis(), Vector3(cx + sx * x, y, front if k == 0 else back)))
+		st.commit(mesh)
+		mesh.surface_set_material(k, mats[k])
+	# The beam: a quad on the road ahead, brightest at the bumper. The car sits at
+	# y 0.08 on the street, so 0.04 up puts the beam just above the asphalt.
+	var hw := body.size.x * 0.75
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var corners := [Vector3(cx - hw, 0.04, front), Vector3(cx + hw, 0.04, front),
+		Vector3(cx + hw * 1.6, 0.04, front + BEAM), Vector3(cx - hw * 1.6, 0.04, front + BEAM)]
+	var uvs := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	for i in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(uvs[i])
+		st.add_vertex(corners[i])
+	st.commit(mesh)
+	mesh.surface_set_material(2, mats[2])
+	return mesh
 
 func start(p: PackedVector2Array, hw: float, seg: int, dir: int) -> void:
 	path = p

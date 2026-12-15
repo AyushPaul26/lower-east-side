@@ -16,6 +16,11 @@ const NIGHT_SKY := 0.3
 const NIGHT_FOG := Color(0.12, 0.14, 0.22)
 const NIGHT_SKY_MAT := 0.12  # the sky material's own brightness, which also lights the street
 const NIGHT_EXPOSURE := 0.75
+const NIGHT_GLOW := 0.8  # bloom on lamp heads and headlights after dark
+
+const StreetLights := preload("res://scripts/street_lights.gd")
+const TrafficCar := preload("res://scripts/traffic_car.gd")
+const Signs := preload("res://scripts/signs.gd")
 
 var sun: DirectionalLight3D
 var env: Environment
@@ -81,8 +86,17 @@ func apply(d: float) -> void:
 		env.background_energy_multiplier = lerpf(_base.sky, _base.sky * NIGHT_SKY, d)
 		env.fog_light_color = _base.fog.lerp(NIGHT_FOG, d)
 		env.tonemap_exposure = lerpf(_base.exposure, _base.exposure * NIGHT_EXPOSURE, d)
+		# Bloom only after dark, so daytime costs and looks the same as before. A high
+		# threshold keeps it to the brightest things: lamp heads and headlights.
+		env.glow_enabled = d > 0.01
+		env.glow_intensity = NIGHT_GLOW * d
+		env.glow_hdr_threshold = 1.4
 	if _sky_prop != "":
 		_sky_mat.set(_sky_prop, lerpf(_base.sky_mat, _base.sky_mat * NIGHT_SKY_MAT, d))
 	if facade:
 		facade.set_shader_parameter("night", d)
+	StreetLights.glow(d)
+	TrafficCar.lights_on(d)
+	if is_inside_tree():
+		Signs.night(get_tree(), d)
 	GameState.heat_scale = lerpf(1.0, NIGHT_HEAT, d)

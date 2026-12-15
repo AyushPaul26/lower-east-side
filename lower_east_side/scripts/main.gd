@@ -45,6 +45,7 @@ const KeyBindings := preload("res://scripts/key_bindings.gd")
 const MapData := preload("res://scripts/map_data.gd")
 const TrafficCar := preload("res://scripts/traffic_car.gd")
 const Pedestrian := preload("res://scripts/pedestrian.gd")
+const StreetLights := preload("res://scripts/street_lights.gd")
 const DayNight := preload("res://scripts/day_night.gd")
 const PEDESTRIANS := 12
 const CityBuilder := preload("res://scripts/city_builder.gd")
@@ -401,6 +402,7 @@ func _spawn_gameplay() -> void:
 		_debug_tools.probe_sign(shop_signs)
 	_spawn_traffic(8)
 	_spawn_pedestrians(PEDESTRIANS)
+	_spawn_street_lights()
 	_start_ambience()
 	if _debug_tools:
 		_debug_tools.after_spawn(placed, _builder.street_samples, _builder.bmax, _places)
@@ -457,6 +459,21 @@ func _spawn_pedestrians(count: int) -> void:
 			n += 1
 			break
 	print("PEDESTRIANS %d" % n)
+
+## Street lamps along the main streets, clear of sign posts, businesses and parked cars.
+## Placed after everything else and without colliders, so they move nothing.
+func _spawn_street_lights() -> void:
+	var avoid := []
+	for n in _city.get_children():
+		if n is Interactable or (n is Label3D and n.is_in_group("street_sign_text")):
+			avoid.append(Vector2(n.global_position.x, n.global_position.z))
+	var spots := StreetLights.lamp_spots(_builder.street_samples, _places.is_open, _places.on_road, avoid)
+	var lamps := StreetLights.new()
+	lamps.name = "StreetLights"
+	lamps.player = _player
+	_city.add_child(lamps)
+	lamps.build(spots)
+	print("STREET_LIGHTS %d" % spots.size())
 
 func _path_len(pts: PackedVector2Array) -> float:
 	var d := 0.0
