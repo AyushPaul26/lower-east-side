@@ -50,6 +50,7 @@ const Pedestrian := preload("res://scripts/pedestrian.gd")
 const StreetLights := preload("res://scripts/street_lights.gd")
 const DayNight := preload("res://scripts/day_night.gd")
 const Weather := preload("res://scripts/weather.gd")
+const Pigeons := preload("res://scripts/pigeons.gd")
 const PEDESTRIANS := 12
 const CityBuilder := preload("res://scripts/city_builder.gd")
 const Placement := preload("res://scripts/placement.gd")
@@ -419,6 +420,7 @@ func _spawn_gameplay() -> void:
 	_spawn_traffic(8)
 	_spawn_pedestrians(PEDESTRIANS)
 	_spawn_street_lights()
+	_spawn_pigeons()
 	_start_ambience()
 	if _debug_tools:
 		_debug_tools.after_spawn(placed, _builder.street_samples, _builder.bmax, _places)
@@ -516,6 +518,17 @@ func _spawn_street_lights() -> void:
 	_city.add_child(lamps)
 	lamps.build(spots)
 	print("STREET_LIGHTS %d" % spots.size())
+
+## Flocks of pigeons on the sidewalks and corners near the player. Their own random
+## numbers and no colliders, so they move nothing else.
+func _spawn_pigeons() -> void:
+	var birds := Pigeons.new()
+	birds.player = _player
+	birds.spots = Pigeons.spots_from(_builder.street_samples, _builder.sign_spots)
+	birds.open_fn = func(p: Vector2) -> bool: return _places.is_open(p) and not _places.on_road(p, 0.5)
+	birds.rng.randomize()
+	_city.add_child(birds)
+	birds.start()
 
 func _path_len(pts: PackedVector2Array) -> float:
 	var d := 0.0
