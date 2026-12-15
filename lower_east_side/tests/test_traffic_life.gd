@@ -127,6 +127,12 @@ static func run(t: SceneTree) -> void:
 	for i in 120:
 		car._physics_process(dt)
 	t._check(car.honks == 1, "and not another straight away (%d)" % car.honks)
+	Car.lights_on(1.0)
+	t._check(car.light_mesh.visible and not car.brake_mesh.visible and car.light_mesh.get_active_material(1) == mats[3], "after dark the tail lights themselves turn brake-bright, with no extra mesh")
+	Car.lights_on(0.0)
+	t._check(car.brake_mesh.visible and car.light_mesh.get_surface_override_material(1) == null, "by day the brake mesh shows again")
+	Car.lights_on(was_lit)
+	car._show_brakes()
 	player.global_position = car.global_position + Vector3(0, 0, 8.0)  # step aside
 	for i in 180:
 		car._physics_process(dt)

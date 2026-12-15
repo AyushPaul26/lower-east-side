@@ -50,6 +50,7 @@ static func lights_on(d: float) -> void:
 			for c in tree.get_nodes_in_group("traffic"):
 				if c.light_mesh:
 					c.light_mesh.visible = d > 0.01
+					c._show_brakes()
 	lit = d
 	var m := light_materials()
 	m[0].emission_energy_multiplier = 4.0 * d
@@ -174,7 +175,7 @@ var player: Node3D
 var bounds := Rect2()  # turn around when leaving this (the built-up area)
 var network: Array = []  # every drivable street: [{pts, w}], for turning at corners
 var light_mesh: MeshInstance3D  # headlights, tail lights and their beam, shown only after dark
-var brake_mesh: MeshInstance3D  # brake lights, shown while braking, day or night
+var brake_mesh: MeshInstance3D  # brake lights by day; after dark the tail lights turn brake-bright instead
 var blinker_meshes: Array[MeshInstance3D] = []  # [left, right] amber blinkers
 var braking := false
 var signal_side := 0  # -1 left, 1 right, 0 none: the blinker that is on
@@ -432,6 +433,16 @@ func _set_signal(side: int) -> void:
 		if blinker_meshes[k].visible != on:
 			blinker_meshes[k].visible = on
 
+## Brake lights on or off. After dark the tail lights already draw, so braking swaps
+## their surface to the shared brake material (no extra draw call); by day a small
+## brake mesh shows instead.
+func _show_brakes() -> void:
+	var night := light_mesh != null and light_mesh.visible
+	if brake_mesh:
+		brake_mesh.visible = braking and not night
+	if light_mesh:
+		light_mesh.set_surface_override_material(1, light_materials()[3] if braking and night else null)
+
 func _honk(kind: int) -> void:
 	honks += 1
 	# Headless runs (tests, the autotest) have nothing to hear, and a playing stream
@@ -474,8 +485,7 @@ func _physics_process(delta: float) -> void:
 	var brake_now := _brake_hold > 0.0
 	if brake_now != braking:
 		braking = brake_now
-		if brake_mesh:
-			brake_mesh.visible = braking
+		_show_brakes()
 	var honk := horn_step(_horn_state, blocker, _speed, delta, randf())
 	if honk != HONK_NONE:
 		_honk(honk)
