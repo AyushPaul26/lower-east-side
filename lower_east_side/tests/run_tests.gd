@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night", "witnesses"]
 
 var _failed := 0
 var _passed := 0
@@ -54,6 +54,7 @@ func _initialize() -> void:
 	await _test_fence_wanted()
 	_test_pedestrians()
 	_test_day_night()
+	await _test_witnesses()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1530,3 +1531,103 @@ func _test_day_night() -> void:
 	dn.free()
 	sun.free()
 	_finished.append("day_night")
+
+## A walker on the y = 6.8 sidewalk of a 200 m street along x, starting at x and heading dir.
+func _walker(Ped, x: float, dir: int) -> Node3D:
+	var w: Node3D = Ped.new()
+	root.add_child(w)
+	w.start(PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)]), 5.0, 0, 1.0, dir, x + 100.0)
+	return w
+
+func _test_witnesses() -> void:
+	# People run from a break-in or a chase close by, and someone who saw a break-in adds a little heat.
+	var Ped = load("res://scripts/pedestrian.gd")
+	var state: Node = root.get_node("GameState")
+	var saved := [state.heat, state.heat_scale, state.cars_hit]
+	var near: Node3D = _walker(Ped, 4.0, -1)  # about 8 m from the origin
+	var mid: Node3D = _walker(Ped, -9.0, 1)  # about 11 m
+	var far: Node3D = _walker(Ped, 20.0, -1)  # about 21 m
+	var seen: int = Ped.react_to_crime(self, Vector3.ZERO)
+	_check(seen == 1, "only a walker within %d m of a break-in is a witness (got %d)" % [Ped.WITNESS_DIST, seen])
+	_check(near.fleeing() and mid.fleeing() and not far.fleeing(), "walkers within %d m run, those farther stroll on" % Ped.SCARE_DIST)
+	_check(near._dir == 1 and mid._dir == -1, "scared walkers turn to run away from the crime")
+	var x0 := near.position.x
+	near._physics_process(1.0)
+	_check(is_equal_approx(near.position.x - x0, Ped.RUN_SPEED), "a scared walker runs (%.1f m in 1 s)" % (near.position.x - x0))
+	for i in int(Ped.FLEE_TIME) + 1:
+		near._physics_process(1.0)
+	x0 = near.position.x
+	near._physics_process(1.0)
+	_check(not near.fleeing() and is_equal_approx(absf(near.position.x - x0), Ped.SPEED), "after a few seconds the walker strolls again")
+	# Running never takes a walker through a building: it turns back short of it.
+	var cornered: Node3D = _walker(Ped, 0.0, 1)
+	cornered.open_check = func(q: Vector2) -> bool: return q.x < 8.0 or q.x > 12.0
+	cornered.scare(Vector3(-5, 0, 6.8))
+	var inside := false
+	for i in 60:
+		cornered._physics_process(0.05)
+		inside = inside or (cornered.position.x >= 8.0 and cornered.position.x <= 12.0)
+	_check(cornered.fleeing() and not inside and cornered.position.x < 8.0, "a running walker never goes into a building (x=%.1f)" % cornered.position.x)
+	cornered.free()
+	far.free()
+	mid.free()
+	# A break-in: witnesses add WITNESS_HEAT once, however many, scaled down at night.
+	var fake := GDScript.new()
+	fake.source_code = "extends Node\nvar carrying := \"\"\nfunc carry(item: String) -> void:\n\tcarrying = item\n"
+	fake.reload()
+	var player: Node = fake.new()
+	var car: Node3D = load("res://scripts/car_target.gd").new()
+	root.add_child(player)
+	root.add_child(car)
+	await process_frame
+	car.alarm = false
+	var crowd: Node3D = _walker(Ped, -2.0, 1)
+	var told: Array[String] = []
+	var listen := func(t: String): told.append(t)
+	state.toast.connect(listen)
+	for scale in [1.0, 0.75]:
+		state.heat = 0.0
+		state.heat_scale = scale
+		player.carrying = ""
+		car.looted = false
+		near.start(PackedVector2Array([Vector2(-100, 0), Vector2(100, 0)]), 5.0, 0, 1.0, 1, 104.0)
+		car.use(player)
+		_check(is_equal_approx(state.heat, (car.HEAT + Ped.WITNESS_HEAT) * scale),
+			"a break-in two walkers saw adds %d heat once, x%.2f (got %.2f)" % [Ped.WITNESS_HEAT, scale, state.heat])
+	_check(Ped.WITNESS_HEAT <= 5.0, "a witness adds at most 5 heat")
+	_check(not told.is_empty() and "saw you" in told[-1], "the toast says someone saw the break-in")
+	near.free()
+	crowd.free()
+	state.heat = 0.0
+	state.heat_scale = 1.0
+	player.carrying = ""
+	car.looted = false
+	car.use(player)
+	_check(is_equal_approx(state.heat, car.HEAT) and not "saw you" in told[-1], "a break-in nobody saw adds the usual heat")
+	state.toast.disconnect(listen)
+	# A chase: walkers near a chased player run; with no chase they don't.
+	var chaser := Node3D.new()
+	var runner := Node3D.new()
+	root.add_child(runner)
+	runner.position = Vector3(3, 0, 6.8)
+	var walker: Node3D = _walker(Ped, 0.0, 1)
+	walker.player = runner
+	state.heat = 0.0
+	walker._physics_process(0.1)
+	_check(not walker.fleeing(), "with no chase, walkers don't run")
+	state.heat = 60.0
+	walker._physics_process(0.6)
+	_check(not walker.fleeing(), "heat alone, with no cop out, doesn't scare them")
+	chaser.add_to_group("cops")
+	root.add_child(chaser)
+	walker._physics_process(0.6)
+	_check(walker.fleeing() and walker._dir == -1, "walkers near a player the cops are chasing run away from them")
+	walker.free()
+	chaser.free()
+	runner.free()
+	state.heat = saved[0]
+	state.heat_scale = saved[1]
+	state.cars_hit = saved[2]
+	player.free()
+	car.free()
+	_finished.append("witnesses")

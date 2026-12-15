@@ -2,7 +2,9 @@ extends Node3D
 ## Someone walking the sidewalk of a drivable street, parallel to the curb. Turns
 ## back at the end of the street or where the sidewalk runs into a building, waits
 ## while the player stands in the way, and moves to a street near the player when
-## left far behind. No collisions and no gameplay yet: the street just feels lived in.
+## left far behind. A break-in or a chase close by sends them running along the
+## sidewalk, away from the trouble, for a few seconds; one who saw a break-in from
+## close by is a witness and adds a little heat. No collisions.
 
 const SPEED := 1.4  # m/s, a stroll
 const CURB := 1.8  # metres outside the roadway edge
@@ -10,6 +12,13 @@ const RESPAWN_DIST := 110.0  # this far from the player, move to a street near t
 const NEAR_MIN := 40.0
 const NEAR_MAX := 90.0
 const LOOK := 1.0  # metres ahead checked for a building before each step
+const RUN_SPEED := 4.0  # m/s, running from trouble
+const SCARE_DIST := 12.0  # a crime or chase this close sends a walker running
+const FLEE_TIME := 4.0  # seconds a scared walker runs before strolling again
+const WITNESS_DIST := 8.0  # a walker this close to a break-in saw it
+const WITNESS_HEAT := 5.0  # extra heat for a break-in with witnesses, before heat_scale
+const CHASE_CHECK := 0.5  # seconds between looks for a chase going past
+const RESPAWN_RETRY := 0.5  # seconds between tries for a spot near the player
 const CLOTHES := [Color(0.55, 0.12, 0.1), Color(0.12, 0.25, 0.5), Color(0.2, 0.35, 0.2), Color(0.6, 0.55, 0.45),
 	Color(0.15, 0.15, 0.17), Color(0.45, 0.3, 0.5), Color(0.7, 0.45, 0.15), Color(0.85, 0.85, 0.82)]
 
@@ -25,7 +34,22 @@ var _seg := 0
 var _t := 0.0  # metres along the current segment, from path[_seg]
 var _dir := 1  # 1 = forwards along path, -1 = backwards
 var _model: Node3D
-var _moving := false
+var _anim := -1.0  # speed scale of the current animation; -1 = idle
+var _flee := 0.0  # seconds of running left
+var _chase_t := 0.0
+var _respawn_t := 0.0
+
+## Sends every walker within SCARE_DIST of at running, and returns how many were
+## within WITNESS_DIST: those saw it.
+static func react_to_crime(tree: SceneTree, at: Vector3) -> int:
+	var seen := 0
+	for w in tree.get_nodes_in_group("pedestrians"):
+		var d := Vector2(w.position.x - at.x, w.position.z - at.z).length()
+		if d <= SCARE_DIST:
+			w.scare(at)
+			if d <= WITNESS_DIST:
+				seen += 1
+	return seen
 
 ## A point on the sidewalk: t metres from a towards b, CURB metres outside the
 ## roadway edge on the given side.
@@ -69,7 +93,23 @@ func start(pts: PackedVector2Array, hw: float, seg: int, s: float, dir: int, t :
 	_seg = clampi(seg, 0, path.size() - 2)
 	_dir = 1 if dir >= 0 else -1
 	_t = t if t >= 0.0 else (0.0 if _dir == 1 else _seg_len())
+	_flee = 0.0
 	_place()
+
+## Runs from at along the sidewalk for FLEE_TIME. A walker already running keeps
+## its way, so one that has turned back at a wall doesn't run into it again.
+func scare(at: Vector3) -> void:
+	if path.size() < 2:
+		return
+	if _flee <= 0.0:
+		var fwd := path[_seg + 1] - path[_seg]
+		var away := Vector2(position.x - at.x, position.z - at.z)
+		_dir = 1 if away.dot(fwd) >= 0.0 else -1
+		_place()
+	_flee = FLEE_TIME
+
+func fleeing() -> bool:
+	return _flee > 0.0
 
 func _seg_len() -> float:
 	return path[_seg].distance_to(path[_seg + 1])
@@ -143,14 +183,36 @@ func _physics_process(delta: float) -> void:
 	if player and not network.is_empty():
 		var pp := Vector2(player.global_position.x, player.global_position.z)
 		if Vector2(position.x, position.z).distance_to(pp) > RESPAWN_DIST:
+			# Scanning every street is slow, so a walker with no open spot waits before trying again.
+			_respawn_t -= delta
+			if _respawn_t > 0.0:
+				return
+			_respawn_t = RESPAWN_RETRY
 			var spot := pick_spot(network, pp, rng)
 			if not spot.is_empty() and (not open_check.is_valid() or open_check.call(
 					sidewalk_point(spot.pts[spot.seg], spot.pts[spot.seg + 1], spot.t, spot.w * 0.5, spot.side))):
 				start(spot.pts, spot.w * 0.5, spot.seg, spot.side, 1 if rng.randf() < 0.5 else -1, spot.t)
 			return
-	var moving := not (player and blocked_by(player.global_position))
-	if moving:
-		advance(SPEED * delta)
-	if _model and moving != _moving:
-		Art.animate(_model, moving, 0.45 if moving else 1.0)
-	_moving = moving
+	_chase_t -= delta
+	if player and _chase_t <= 0.0:
+		_chase_t = CHASE_CHECK
+		if chased_near(player.global_position):
+			scare(player.global_position)
+	var speed := SPEED
+	if _flee > 0.0:
+		_flee -= delta
+		speed = RUN_SPEED
+	elif player and blocked_by(player.global_position):
+		speed = 0.0
+	if speed > 0.0:
+		advance(speed * delta)
+	var anim := -1.0 if speed == 0.0 else (0.45 if speed == SPEED else 1.0)
+	if _model and anim != _anim:
+		Art.animate(_model, anim > 0.0, anim if anim > 0.0 else 1.0)
+	_anim = anim
+
+## True if cops are chasing the player and the player is within SCARE_DIST.
+func chased_near(pos: Vector3) -> bool:
+	if GameState.heat_level() < 2 or not is_inside_tree() or get_tree().get_nodes_in_group("cops").is_empty():
+		return false
+	return Vector2(position.x - pos.x, position.z - pos.z).length() <= SCARE_DIST
