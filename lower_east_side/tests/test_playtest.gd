@@ -14,7 +14,41 @@ static func run(t: SceneTree) -> void:
 	_horn_sidewalk(t)
 	_pickpocket_hints(t)
 	_gates_left(t)
+	_spray_hiss(t)
 	t._finished.append(GROUP)
+
+## Spraying hisses: a looping second of bright noise, made in code, silent headless.
+static func _spray_hiss(t: SceneTree) -> void:
+	var w: AudioStreamWAV = Graffiti.hiss_stream()
+	var secs := w.data.size() / 2.0 / w.mix_rate
+	t._check(is_equal_approx(secs, 1.0) and w.loop_mode == AudioStreamWAV.LOOP_FORWARD and w.loop_end == w.data.size() / 2,
+		"the hiss is a one-second loop (%.2f s)" % secs)
+	var peak := 0
+	var loud := 0
+	var flips := 0
+	var last := 0
+	for i in range(0, w.data.size(), 2):
+		var v := w.data.decode_s16(i)
+		peak = maxi(peak, absi(v))
+		if absi(v) > 2000:
+			loud += 1
+		if (v > 0) != (last > 0):
+			flips += 1
+		last = v
+	var n := w.data.size() / 2
+	t._check(peak > 8000 and peak < 32767 and loud > n / 2, "the hiss is clearly heard and doesn't clip (peak %d)" % peak)
+	t._check(flips > n / 3, "and it's a hiss, bright noise, not a tone (%d sign flips in %d samples)" % [flips, n])
+	t._check(Graffiti.hiss_stream() == w, "made once and shared")
+	var spot: Node3D = Graffiti.new()
+	t.root.add_child(spot)
+	var player := Node3D.new()
+	t.root.add_child(player)
+	player.global_position = spot.global_position
+	spot.use(player)
+	t._check(spot.spraying() and spot._hiss_player == null, "headless, spraying makes no sound player")
+	spot._stop("")
+	spot.free()
+	player.free()
 
 ## How many gates are left shows on the HUD, in the toast after a tag and on the results.
 static func _gates_left(t: SceneTree) -> void:
