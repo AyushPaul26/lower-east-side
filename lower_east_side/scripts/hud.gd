@@ -4,6 +4,7 @@ extends CanvasLayer
 
 const Settings := preload("res://scripts/settings.gd")
 const Controls := preload("res://scripts/controls.gd")
+const Graffiti := preload("res://scripts/graffiti.gd")
 const ZONE_WIDTH := 80.0
 const PERFECT_WIDTH := 16.0
 const ASSIST_SPEED := 0.65  # card game assist: needle at 65% speed...
@@ -25,6 +26,7 @@ var heat_bar: ProgressBar
 var heat_label: Label
 var package_label: Label
 var spray_bar: ProgressBar
+var tags_label: Label
 var prompt_label: Label
 var info_label: Label
 var toast_box: VBoxContainer
@@ -81,6 +83,10 @@ func _ready() -> void:
 	_anchor(package_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 128), Vector2(240, 30))
 	package_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	package_label.visible = false
+	tags_label = _label(18, Color(0.95, 0.55, 0.85))  # the crew's gates tagged so far (graffiti.gd)
+	_anchor(tags_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 128), Vector2(240, 24))
+	tags_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tags_label.visible = false
 
 	# How far a tag has got while you spray (graffiti.gd), just above the prompt.
 	spray_bar = ProgressBar.new()
@@ -167,6 +173,18 @@ func _on_heat(h: float) -> void:
 
 func set_prompt(text: String) -> void:
 	prompt_label.text = text
+
+## The crew's gates, n = Vector2i(tagged, total), under the heat (below a package
+## run's clock while one is on). Hidden when the run has no gates.
+func _show_tags(n: Vector2i) -> void:
+	tags_label.visible = n.y > 0
+	if not tags_label.visible:
+		return
+	tags_label.text = "%s TAGS  %d/%d" % [Graffiti.CREW, n.x, n.y]
+	var top := 162.0 if package_label.visible else 128.0
+	if tags_label.offset_top != top:
+		tags_label.offset_top = top
+		tags_label.offset_bottom = top + 24.0
 
 ## Shows how far a tag has got, 0 to 1, or hides the bar for anything below 0.
 func set_spray(frac: float) -> void:
@@ -312,6 +330,7 @@ func _process(delta: float) -> void:
 		package_label.text = "PACKAGE  %d:%02d" % [secs / 60, secs % 60]
 		# Red for the last 10 seconds.
 		package_label.add_theme_color_override("font_color", Color(1, 0.35, 0.25) if pkg.left < 10.0 else Color(1, 0.85, 0.45))
+	_show_tags(Graffiti.tally(get_tree()))
 	if _timing:
 		_t += delta
 		_needle.position.x = needle_x()

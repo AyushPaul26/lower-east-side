@@ -78,10 +78,15 @@ func summary() -> String:
 		Settings.set_best_time(secs)
 	var best_text := "%s  (new best!)" % clock(secs) if new_best else clock(best)
 	var owned: Array = GameState.owned.keys().map(func(n: String): return n.capitalize())
-	return "Time  %s\nBest  %s\nCash  $%d\nBusts  %d\nOwned  %s\n\nCars hit  %d\nGoods sold  %d\nCard hands  %d won, %d lost\nDeliveries  %d\nWallets lifted  %d\nTags sprayed  %d" % [
+	return "Time  %s\nBest  %s\nCash  $%d\nBusts  %d\nOwned  %s\n\nCars hit  %d\nGoods sold  %d\nCard hands  %d won, %d lost\nDeliveries  %d\nWallets lifted  %d\nTags sprayed  %s" % [
 		clock(secs), best_text, GameState.cash, GameState.busts, ", ".join(owned) if not owned.is_empty() else "none",
 		GameState.cars_hit, GameState.goods_sold, GameState.hands_won, GameState.hands_lost, GameState.deliveries, GameState.wallets,
-		GameState.tags.size()]
+		tags_text()]
+
+## "3 of 10" while the run has tag spots, or just the count without them.
+func tags_text() -> String:
+	var total := get_tree().get_nodes_in_group("tag_spots").size() if is_inside_tree() else 0
+	return "%d of %d" % [GameState.tags.size(), total] if total > 0 else str(GameState.tags.size())
 
 func open() -> void:
 	# The pause menu may be up; take over from it.

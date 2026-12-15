@@ -1,16 +1,64 @@
 extends RefCounted
 ## Playtest polish of round 3: traffic only stops and honks for a player out on the
-## road, not on the sidewalk past a T-junction.
+## road, not on the sidewalk past a T-junction; lingering by a walker with no wallet
+## to lift says why; and the HUD, waypoint, toast and results say how many tag gates
+## are left.
 
 const GROUP := "playtest"
 const Car := preload("res://scripts/traffic_car.gd")
 const Ped := preload("res://scripts/pedestrian.gd")
 const Pick := preload("res://scripts/pickpocket.gd")
+const Graffiti := preload("res://scripts/graffiti.gd")
 
 static func run(t: SceneTree) -> void:
 	_horn_sidewalk(t)
 	_pickpocket_hints(t)
+	_gates_left(t)
 	t._finished.append(GROUP)
+
+## How many gates are left shows on the HUD, in the toast after a tag and on the results.
+static func _gates_left(t: SceneTree) -> void:
+	var state: Node = t.root.get_node("GameState")
+	var saved := [state.cash, state.heat, state.tags.duplicate()]
+	state.tags.clear()
+	t._check(Graffiti.left_text(1) == "1 gate left" and Graffiti.left_text(7) == "7 gates left", "gates left reads right")
+	var spots := []
+	for i in 3:
+		var s: Node3D = Graffiti.new()
+		t.root.add_child(s)
+		s.global_position = Vector3(700 + i * 60, 0, 700)
+		s.apply_saved()
+		spots.append(s)
+	t._check(Graffiti.tally(t) == Vector2i(0, 3), "the tally counts the gates (got %s)" % Graffiti.tally(t))
+	var toasts := []
+	var on_toast := func(s: String): toasts.append(s)
+	state.toast.connect(on_toast)
+	spots[0].finish()
+	t._check(Graffiti.tally(t) == Vector2i(1, 3), "a finished tag counts")
+	t._check(toasts.size() == 1 and "2 gates left" in toasts[0], "the toast after a tag says how many gates are left (got %s)" % str(toasts))
+	spots[1].finish()
+	t._check(toasts.size() == 2 and "1 gate left" in toasts[1], "down to the last gate (got %s)" % str(toasts))
+	spots[2].finish()
+	t._check(toasts.size() >= 3 and not ("left" in toasts[2]), "the last tag doesn't count down, the bonus says it all (got %s)" % str(toasts))
+	state.toast.disconnect(on_toast)
+	var results: CanvasLayer = load("res://scripts/results.gd").new()
+	results._build()
+	results.record = false
+	t.root.add_child(results)
+	t._check("Tags sprayed  3 of 3" in results.summary(), "the results screen shows tags out of the gates")
+	results.free()
+	var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+	t.root.add_child(hud)
+	hud._show_tags(Vector2i(3, 10))
+	t._check(hud.tags_label.visible and hud.tags_label.text == "NOVA TAGS  3/10", "the HUD shows the crew's gates (got '%s')" % hud.tags_label.text)
+	hud._show_tags(Vector2i(0, 0))
+	t._check(not hud.tags_label.visible, "and nothing when the run has no gates")
+	hud.free()
+	for s in spots:
+		s.free()
+	state.cash = saved[0]
+	state.heat = saved[1]
+	state.tags.assign(saved[2])
 
 ## Lingering by a walker with no prompt says why: in front of them, or already lifted.
 static func _pickpocket_hints(t: SceneTree) -> void:

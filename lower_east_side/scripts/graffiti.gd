@@ -236,6 +236,17 @@ static func _cylinder(parent: Node3D, radius: float, height: float, y: float, co
 	m.position.y = y
 	parent.add_child(m)
 
+## How the crew's spots stand: Vector2i(tagged, total), from the tag spots in tree.
+static func tally(tree: SceneTree) -> Vector2i:
+	if tree == null:
+		return Vector2i.ZERO
+	var spots := tree.get_nodes_in_group("tag_spots")
+	return Vector2i(spots.filter(func(s): return s.tagged).size(), spots.size())
+
+## Words for the gates still to tag: "7 gates left", "1 gate left".
+static func left_text(left: int) -> String:
+	return "%d gate%s left" % [left, "" if left == 1 else "s"]
+
 ## Where the spot is, as GameState.tags keeps it.
 func spot_xz() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
@@ -289,9 +300,11 @@ func finish() -> void:
 	var seen := Pedestrian.react_to_crime(get_tree(), global_position, Pedestrian.WITNESS_DIST) > 0
 	if seen:
 		GameState.add_heat(Pedestrian.WITNESS_HEAT)
-	GameState.add_cash(pay, "Tagged for the %s crew.%s" % [CREW, " Someone saw you!" if seen else ""])
-	var spots := get_tree().get_nodes_in_group("tag_spots")
-	if spots.all(func(s): return s.tagged):
+	var n := tally(get_tree())
+	var left := n.y - n.x
+	var more := " %s." % left_text(left) if left > 0 else ""
+	GameState.add_cash(pay, "Tagged for the %s crew.%s%s" % [CREW, " Someone saw you!" if seen else "", more])
+	if left == 0:
 		GameState.add_cash(BONUS, "The %s name is up on every spot. Crew bonus!" % CREW)
 
 func _on_busted(_lost: int) -> void:
