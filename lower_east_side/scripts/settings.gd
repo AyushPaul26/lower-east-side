@@ -3,6 +3,7 @@ extends RefCounted
 ##   Settings.get_value("mouse_sensitivity"), Settings.set_value("invert_y", true)
 ## Values are loaded on first use and saved on every change.
 
+const QuietRun := preload("res://scripts/quiet_run.gd")
 const PATH := "user://settings.cfg"
 const DEFAULTS := {
 	"mouse_sensitivity": 0.003,
@@ -102,11 +103,14 @@ static func _write(cf: ConfigFile) -> void:
 		push_warning("Could not save settings to %s" % path)
 
 ## Pushes the settings that are not read on demand (volume, fullscreen) into the engine.
+## A quiet run (tests, screenshots, benchmarks) stays muted and windowed whatever is saved.
 static func apply() -> void:
 	var v: float = clampf(_values.get("volume", 1.0), 0.0, 1.0)
 	AudioServer.set_bus_mute(0, v <= 0.001)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.001)))
-	if DisplayServer.get_name() != "headless":
+	if QuietRun.active:
+		QuietRun.mute_all()
+	elif DisplayServer.get_name() != "headless":
 		var mode := window_mode_for(_values.get("fullscreen", false), DisplayServer.window_get_mode())
 		if mode >= 0:
 			DisplayServer.window_set_mode(mode)

@@ -21,6 +21,7 @@ const CAMERA_RADIUS := 0.25  # the camera keeps this far off walls and cars
 const ARM_RETURN := 5.0  # how fast the camera eases back out once the way is clear, per second
 const TELEPORT := 2.0  # metres in one physics step that can only be a respawn or a move from outside
 const Settings := preload("res://scripts/settings.gd")
+const QuietRun := preload("res://scripts/quiet_run.gd")
 
 ## Adds controller bindings to the keyboard actions in the input map: left stick to move,
 ## A to jump, X to use, left stick click to sprint. Safe to call more than once.
@@ -128,7 +129,7 @@ func _ready() -> void:
 	_visual.add_child(_carry_mesh)
 	add_to_group("player")
 
-	if DisplayServer.get_name() != "headless":
+	if QuietRun.may_capture_mouse():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func _footsteps(hs: float) -> void:
@@ -238,7 +239,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var sens: float = Settings.get_value("mouse_sensitivity")
 		_pivot.rotation.y -= event.relative.x * sens
 		_tilt(event.relative.y * sens)
-	elif event is InputEventMouseButton and event.pressed:
+	elif event is InputEventMouseButton and event.pressed and QuietRun.may_capture_mouse():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 ## Tilts the camera up or down; positive amounts look down unless invert Y is on.

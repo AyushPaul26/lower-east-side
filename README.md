@@ -157,7 +157,18 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 
 ## Tests
 
-These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
+Run every test, screenshot and benchmark through `tools/test.ps1` (PowerShell 7, Windows). It is silent and never takes the screen, keyboard or mouse, and it exits non-zero if anything fails:
+
+```powershell
+./tools/test.ps1                     # unit tests, --autotest three times, --continue-check: headless, no sound
+./tools/test.ps1 -Unit               # or -Autotest [-Runs N], or -Continue
+./tools/test.ps1 -Screenshot shots/out.png -Pose street -Time dusk [-Rain]
+./tools/test.ps1 -Bench
+```
+
+Screenshots and `-Bench` need the GPU renderer, so they open a window, but a quiet one: no audio driver, created without focus at 160x90 in a corner, then moved off every screen and grown to 1600x900 by the game before it renders anything you keep (a small corner for a few seconds of loading is all that shows). The game also guards itself: any test, screenshot or bench switch mutes every audio bus, ignores the saved fullscreen setting, never captures the mouse and parks a window off-screen (`scripts/quiet_run.gd`), even when launched by hand.
+
+These are the headless commands the script runs; CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1:
 
 ```sh
 # Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs, witnesses, street lamps and car lights, rain showers, pickpocketing
@@ -170,7 +181,7 @@ godot --headless --path lower_east_side -- --autotest
 godot --headless --path lower_east_side -- --continue-check
 ```
 
-On a fresh clone, run `godot --headless --path lower_east_side --import` once first, or open the project in the editor.
+On a fresh clone, `tools/test.ps1` imports the project first; by hand, run `godot --headless --path lower_east_side --import` once, or open the project in the editor. Never start `godot` for a test without `--headless` except through `tools/test.ps1`.
 
 There are more debug switches, such as screenshot poses, in [`lower_east_side/README.md`](lower_east_side/README.md).
 
@@ -202,7 +213,7 @@ There are more debug switches, such as screenshot poses, in [`lower_east_side/RE
 
 ## Contributing
 
-Pull requests are welcome. Issues labelled [good first issue](https://github.com/TMHSDigital/lower-east-side/issues?q=is%3Aopen+label%3A%22good+first+issue%22) are small and come with the files to look at. Before you open a PR, run the test commands above. If you change gameplay, add a check to the autotest or a unit test that would catch it breaking.
+Pull requests are welcome. Issues labelled [good first issue](https://github.com/TMHSDigital/lower-east-side/issues?q=is%3Aopen+label%3A%22good+first+issue%22) are small and come with the files to look at. Before you open a PR, run `./tools/test.ps1`. If you change gameplay, add a check to the autotest or a unit test that would catch it breaking.
 
 <a id="license"></a>
 

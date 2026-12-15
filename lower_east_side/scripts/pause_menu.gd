@@ -4,6 +4,7 @@ extends CanvasLayer
 ## they change; Quit saves the run first (main.gd listens for the close request).
 
 const Settings := preload("res://scripts/settings.gd")
+const QuietRun := preload("res://scripts/quiet_run.gd")
 const Controls := preload("res://scripts/controls.gd")
 const KeyBindings := preload("res://scripts/key_bindings.gd")
 const DebugTools := preload("res://scripts/debug_tools.gd")
@@ -237,7 +238,7 @@ func close() -> void:
 	visible = false
 	_waiting = ""
 	get_tree().paused = false
-	if DisplayServer.get_name() != "headless":
+	if QuietRun.may_capture_mouse():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 ## Alt-tabbing away pauses, so the cops don't catch you while you're gone.

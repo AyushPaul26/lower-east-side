@@ -3,6 +3,7 @@ extends CanvasLayer
 ## time and how the run was played (cars, goods, card hands, deliveries, wallets), with "Keep playing" and "New run". Pauses the game while it is up.
 
 const Settings := preload("res://scripts/settings.gd")
+const QuietRun := preload("res://scripts/quiet_run.gd")
 const DELAY := 2.5  # seconds of the goal banner before this opens
 
 var record := true  # false in the autotest and screenshot runs, so they don't set best times
@@ -94,5 +95,5 @@ func open() -> void:
 func close() -> void:
 	visible = false
 	get_tree().paused = false
-	if DisplayServer.get_name() != "headless":
+	if QuietRun.may_capture_mouse():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

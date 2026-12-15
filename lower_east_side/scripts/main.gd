@@ -55,6 +55,7 @@ const Placement := preload("res://scripts/placement.gd")
 const Signs := preload("res://scripts/signs.gd")
 const CopDirector := preload("res://scripts/cop_director.gd")
 const DebugTools := preload("res://scripts/debug_tools.gd")
+const QuietRun := preload("res://scripts/quiet_run.gd")
 const PauseMenu := preload("res://scripts/pause_menu.gd")
 const Waypoint := preload("res://scripts/waypoint.gd")
 const Results := preload("res://scripts/results.gd")
@@ -65,9 +66,10 @@ const BUSINESSES := ["bodega", "laundromat", "pizzeria"]  # keys in _placed and 
 const UI_BASE := Vector2(1600, 900)  # the window size the HUD and menus are laid out for
 
 func _ready() -> void:
+	var switches := DebugTools.read_switches()
+	QuietRun.engage(switches)  # tests, screenshots and benchmarks: muted, unfocused, off-screen
 	get_window().size_changed.connect(_fit_ui)
 	_fit_ui()
-	var switches := DebugTools.read_switches()
 	_saving = not (switches.has("--autotest") or switches.has("--pose") or switches.has("--screenshot"))
 	# --rain (or --rain=0.5) holds a shower; screenshot poses and benchmarks stay dry without it.
 	if switches.has("--rain"):

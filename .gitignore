@@ -2,9 +2,13 @@
 .godot/
 lower_east_side/.godot/
 
+# Written by tools/test.ps1 for a windowed run and removed when it ends
+lower_east_side/override.cfg
+
 # Local work folders, not part of the game
 shots/
-tools/
+tools/*
+!tools/test.ps1
 backup_*/
 hood-mods/
 

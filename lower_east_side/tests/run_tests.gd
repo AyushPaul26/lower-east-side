@@ -8,6 +8,7 @@ const MapData := preload("res://scripts/map_data.gd")
 const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
+const QuietRun := preload("res://scripts/quiet_run.gd")
 
 const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night", "courier", "movement_feel", "witnesses", "street_lights"]
 
@@ -16,6 +17,7 @@ var _passed := 0
 var _finished: Array[String] = []
 
 func _initialize() -> void:
+	QuietRun.engage({}, true)  # silent and out of the way, even if run without --headless
 	# Runs once the autoloads exist (hud.gd refers to the GameState autoload).
 	_test_cash()
 	_test_goal()
