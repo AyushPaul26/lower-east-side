@@ -13,6 +13,7 @@ From that data the game generates:
 - street-name signs at corners
 - an 8-minute day: 4 minutes of daylight, then dusk, a night with lit flats and shops, and dawn (`scripts/day_night.gd`)
 - 12 people strolling the sidewalks of the main streets, moved to streets near you when you leave them behind
+- street lamps along the sidewalks of the main streets, and headlights and tail lights on the traffic, which come on at dusk and go off at dawn (`scripts/street_lights.gd`)
 - the bodega, the laundromat, the pizzeria, the PAWN & GOLD fence, the card table, the street dice stoop and parked cars, placed on open sidewalk
 
 ## The loop
@@ -34,6 +35,7 @@ From that data the game generates:
 - `godot --path . -- --autotest` runs a scripted pass through the whole loop, checks each step, and exits with code 1 if any check fails. Unit tests: `godot --headless --path . --script res://tests/run_tests.gd`.
 - `godot --path . -- --continue-check` buys the bodega, saves to a scratch file, restarts the scene from that save and checks the bodega, the laundromat, the pizzeria, their registers, cash, carried goods and heat come back the same. CI runs it after the autotest.
 - `godot --path . -- --screenshot=out.png` saves a frame and quits. Add `--pose=cards` to frame the card game, `--pose=traffic` to frame a moving car, or `--pose=edge` to look out over the east map edge.
+- Add `--pose=street` to stand on the same sidewalk every run, or `--pose=lamp` to look at a street lamp, and `--time=day`, `--time=dusk` or `--time=night` to set the clock. `--bench` prints the average frame time, GPU time and draw calls over 300 frames, then quits.
 - Set the environment variable `SIGNPROBE=<n>` to spawn facing shop sign number n.
 
 These switches only work in debug builds (running from the Godot editor binary, or a debug export). Release exports ignore them.

@@ -3,8 +3,11 @@ extends Node
 ##   --autotest           play through the loop headless and exit 1 on any failure
 ##   --continue-check     buy the bodega, save, restart the scene from the save and
 ##                        check the bodega comes back in the same place (exit 1 if not)
-##   --pose=edge|traffic|cards   stand somewhere useful for a screenshot
+##   --pose=edge|traffic|cards|street|lamp   stand somewhere useful for a screenshot
 ##   --screenshot=out.png save a frame and quit
+##   --time=day|dusk|night  set the clock before the screenshot or benchmark
+##   --bench              after warm-up, average frame time, GPU time and draw calls
+##                        over 300 frames, print them and quit
 ##   SIGNPROBE=<n> (env)  stand in front of shop sign n
 ## main.gd adds this node only when read_switches() finds something, and
 ## read_switches() finds nothing in release builds, so exported games ignore them.
@@ -36,9 +39,12 @@ static func read_switches() -> Dictionary:
 	return out
 
 func _ready() -> void:
-	set_process(switches.has("--screenshot"))
+	set_process(switches.has("--screenshot") or switches.has("--bench"))
 
 func _process(_delta: float) -> void:
+	if switches.has("--bench"):
+		_bench_frame()
+		return
 	# `godot --path . -- --screenshot=out.png` saves a frame and quits.
 	_shot_frames += 1
 	if _shot_frames == 160:
@@ -58,6 +64,10 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 	# Runs once the gameplay objects and traffic are in place.
 	_placed = placed
 	_places = places
+	if switches.has("--time"):
+		# Fractions of the day_night.gd cycle: mid-morning, mid-dusk, deep night.
+		var at: float = {"day": 0.1, "dusk": 0.5625, "night": 0.75}.get(switches["--time"], 0.1)
+		GameState.elapsed = 480.0 * at
 	if switches.get("--pose") == "edge":
 		# Debug view: from the street sample nearest the east map edge, look outward.
 		var best = street_samples[0]
@@ -66,6 +76,32 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 				best = ss
 		player.global_position = Vector3(best.p.x, 0.6, best.p.y)
 		player.face_yaw(-PI / 2)
+	if switches.get("--pose") == "street":
+		# Debug view: the same sidewalk every run, on the wide street nearest the map
+		# centre, looking down the street (for comparing lighting before and after).
+		var best_s = null
+		for ss in street_samples:
+			if ss.w >= 12.0 and (best_s == null or ss.p.length() < best_s.p.length()):
+				best_s = ss
+		if best_s != null:
+			var side := Vector2(-best_s.dir.y, best_s.dir.x)
+			var sp: Vector2 = best_s.p + side * (best_s.w * 0.5 + 1.5)
+			player.global_position = Vector3(sp.x, 0.6, sp.y)
+			player.face_yaw(atan2(-best_s.dir.x, -best_s.dir.y))
+	if switches.get("--pose") == "lamp":
+		# Debug view: across the street from the lamp nearest the start, looking at it.
+		var lamps = get_parent().find_child("StreetLights", true, false)
+		if lamps and not lamps.spots.is_empty():
+			var best_l = lamps.spots[0]
+			var from := Vector2(player.global_position.x, player.global_position.z)
+			for sp in lamps.spots:
+				if sp.p.distance_to(from) < best_l.p.distance_to(from):
+					best_l = sp
+			var along := Vector2(-best_l.to_road.y, best_l.to_road.x)
+			var stand: Vector2 = best_l.p + best_l.to_road * 9.0 + along * 7.0
+			player.global_position = Vector3(stand.x, 0.6, stand.y)
+			var look: Vector2 = best_l.p - stand
+			player.face_yaw(atan2(-look.x, -look.y))
 	if switches.get("--pose") == "traffic":
 		# Debug view: stand on the sidewalk beside a moving car, camera on it.
 		var cars_t := get_tree().get_nodes_in_group("traffic")
@@ -417,4 +453,45 @@ func _autotest() -> void:
 	GameState.elapsed = real_elapsed
 	await get_tree().process_frame
 	_check(is_equal_approx(sun.light_energy, day_sun) and GameState.heat_scale == 1.0, "back in daylight the light and heat are normal")
+	# Street lamps along the sidewalks, never in the road or a building; they and the
+	# car lights come on at night and go off by day.
+	var lamps = get_parent().find_child("StreetLights", true, false)
+	_check(lamps != null and lamps.spots.size() >= 50, "street lamps line the main streets (%d)" % (lamps.spots.size() if lamps else 0))
+	if lamps:
+		var bad: Array = lamps.spots.filter(func(sp): return not _places.is_open(sp.p) or _places.on_road(sp.p, 0.0))
+		_check(bad.is_empty(), "no street lamp stands in the road or a building (%d do)" % bad.size())
+		var lit_cars := func() -> int: return tcars.filter(func(c): return is_instance_valid(c) and c.light_mesh.visible).size()
+		GameState.elapsed = 480.0 * 0.1  # mid-morning, whatever the clock says by now
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_check(not lamps._pools.visible and lit_cars.call() == 0, "by day the lamps and car lights are off")
+		GameState.elapsed = 480.0 * 0.7
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var real: int = lamps._lights.filter(func(l): return l.visible).size()
+		log.call("night lights: %d lamps, %d real lights, %d cars lit" % [lamps.spots.size(), real, lit_cars.call()])
+		_check(lamps._pools.visible and real > 0 and real <= lamps.REAL_LIGHTS, "at night the lamps glow, with only a few real lights")
+		_check(tcars.is_empty() or lit_cars.call() > 0, "at night the cars have their lights on")
+		GameState.elapsed = real_elapsed
+		await get_tree().process_frame
 	_finish_autotest()
+
+# ---------------------------------------------------------------- benchmark
+
+var _bench := {"frames": 0, "usec": 0, "gpu": 0.0, "draws": 0, "last": 0}
+
+## --bench: let the city settle for 200 frames, then average 300 frames.
+func _bench_frame() -> void:
+	_bench.frames += 1
+	var now := Time.get_ticks_usec()
+	if _bench.frames == 1:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	elif _bench.frames > 200:
+		_bench.usec += now - _bench.last
+		_bench.gpu += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+		_bench.draws += int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	_bench.last = now
+	if _bench.frames == 500:
+		print("BENCH frame %.2f ms, gpu %.2f ms, draw calls %d" % [_bench.usec / 300000.0, _bench.gpu / 300.0, _bench.draws / 300])
+		get_tree().quit()

@@ -7,6 +7,29 @@ const SHOP_NAMES := ["DELI", "LAUNDROMAT", "NAIL SALON", "99c STORE", "CHECK CAS
 	"THRIFT", "FISH MARKET", "BOTANICA", "DISCOUNT", "CANDY & NUTS", "TAQUERIA", "OPTICAL",
 	"SHOE REPAIR", "WINES", "COFFEE SHOP", "TRAVEL AGENCY", "FURNITURE", "PAWN", "GROCERY"]
 
+const PLATE := Color(0.05, 0.4, 0.22)
+const NIGHT_PLATE := 0.3  # the plates are unshaded, so day_night.gd dims them by hand
+## One material for every street name plate, so night can dim them all at once.
+static var plate_mat: StandardMaterial3D
+
+static func plate_material() -> StandardMaterial3D:
+	if plate_mat == null:
+		plate_mat = StandardMaterial3D.new()
+		plate_mat.albedo_color = PLATE
+		plate_mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+		plate_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		plate_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		plate_mat.render_priority = 0
+	return plate_mat
+
+## Dims the street name plates and their lettering for a darkness from 0 (day) to 1 (night).
+## They are unshaded, so without this they glow full bright all night.
+static func night(tree: SceneTree, d: float) -> void:
+	var k := lerpf(1.0, NIGHT_PLATE, d)
+	plate_material().albedo_color = Color(PLATE.r * k, PLATE.g * k, PLATE.b * k)
+	for l in tree.get_nodes_in_group("street_sign_text"):
+		l.modulate = Color(k, k, k)
+
 static func add_street_signs(city: Node3D, places, sign_spots: Array) -> void:
 	# One green name plate per street end, on the sidewalk at the corner.
 	var done := {}
@@ -59,17 +82,12 @@ static func add_street_signs(city: Node3D, places, sign_spots: Array) -> void:
 		l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		l.outline_size = 0
 		l.modulate = Color(1, 1, 1)
+		l.add_to_group("street_sign_text")
 		l.position = Vector3(spot.x, 3.75 + lift, spot.y)
 		var bg := MeshInstance3D.new()
 		var q := QuadMesh.new()
 		q.size = Vector2(plate_w, 0.75)
-		var bm := StandardMaterial3D.new()
-		bm.albedo_color = Color(0.05, 0.4, 0.22)
-		bm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
-		bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		bm.render_priority = 0
-		q.material = bm
+		q.material = plate_material()
 		bg.mesh = q
 		bg.position = Vector3(spot.x, 3.75 + lift, spot.y)
 		city.add_child(bg)

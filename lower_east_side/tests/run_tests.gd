@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night", "street_lights"]
 
 var _failed := 0
 var _passed := 0
@@ -54,6 +54,7 @@ func _initialize() -> void:
 	await _test_fence_wanted()
 	_test_pedestrians()
 	_test_day_night()
+	_test_street_lights()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1530,3 +1531,85 @@ func _test_day_night() -> void:
 	dn.free()
 	sun.free()
 	_finished.append("day_night")
+
+func _test_street_lights() -> void:
+	# Street lamps and car lights: placed at the curb, lit by day_night's darkness.
+	var SL = load("res://scripts/street_lights.gd")
+	var TC = load("res://scripts/traffic_car.gd")
+	var DN = load("res://scripts/day_night.gd")
+	var Sg = load("res://scripts/signs.gd")
+	# A 10 m street along x; a building covers the north sidewalk (y < 0) from x 40 to 60.
+	var samples := []
+	for i in 7:
+		samples.append({"p": Vector2(7.5 + i * 15.0, 0), "dir": Vector2.RIGHT, "w": 10.0})
+	var open := func(p: Vector2) -> bool: return not (p.y < 0.0 and p.x > 40.0 and p.x < 60.0)
+	var road := func(p: Vector2, margin: float) -> bool: return absf(p.y) < 5.0 + margin
+	var spots: Array = SL.lamp_spots(samples, open, road, [Vector2(97.5, 5.5)])
+	var ok := true
+	for s in spots:
+		ok = ok and is_equal_approx(absf(s.p.y), 5.0 + SL.CURB) and open.call(s.p) and not road.call(s.p, 0.0)
+		ok = ok and is_equal_approx(s.to_road.y, -signf(s.p.y))
+		for t in spots:
+			ok = ok and (s == t or s.p.distance_to(t.p) >= SL.MIN_GAP)
+	_check(ok and spots.size() >= 5, "lamps stand at the curb, off the road, out of buildings, spaced apart (%d)" % spots.size())
+	_check(spots.all(func(s): return s.p.distance_to(Vector2(97.5, 5.5)) >= SL.AVOID), "no lamp stands on a sign post or a business")
+	_check(spots.any(func(s): return s.p.y < 0.0) and spots.any(func(s): return s.p.y > 0.0), "lamps alternate sides of the street")
+	var lamps: Node3D = SL.new()
+	var who := Node3D.new()
+	root.add_child(who)
+	root.add_child(lamps)
+	lamps.player = who
+	lamps.build(spots)
+	who.global_position = Vector3(50, 0, 0)
+	SL.glow(1.0)
+	lamps._update(true)
+	var shown: Array = lamps._lights.filter(func(l): return l.visible)
+	var near: Array = lamps.nearest(who.global_position, SL.REAL_LIGHTS)
+	_check(shown.size() == mini(SL.REAL_LIGHTS, spots.size()) and SL.REAL_LIGHTS <= 6, "only the few lamps nearest the player get a real light")
+	_check(shown.all(func(l): return near.has(l.global_position)), "and they hang at the nearest lamps")
+	_check(SL._head_mat.emission_energy_multiplier > 1.0 and lamps._pools.visible, "at night the lamp heads glow and light the ground")
+	SL.glow(0.5)
+	var half: float = SL._head_mat.emission_energy_multiplier
+	SL.glow(0.0)
+	lamps._update(true)
+	_check(half > 0.0 and half < SL.HEAD_GLOW and SL._head_mat.emission_energy_multiplier == 0.0, "the lamps fade in at dusk and are off by day")
+	_check(lamps._lights.all(func(l): return not l.visible) and not lamps._pools.visible, "by day no lamp light or glow is drawn")
+	SL.glow(1.0)
+	lamps._update(false)  # back on before the retarget timer would have run out
+	_check(lamps._lights.any(func(l): return l.visible), "real lights come straight back at nightfall")
+	SL.glow(0.0)
+	lamps._update(false)
+	# Car lights: headlights at the front, tail lights at the back, shown only after dark.
+	var m: ArrayMesh = TC.car_lights(AABB(Vector3(-1, 0, -2.2), Vector3(2, 1.5, 4.4)))
+	var head_z: float = m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX][0].z
+	var tail_z: float = m.surface_get_arrays(1)[Mesh.ARRAY_VERTEX][0].z
+	_check(m.get_surface_count() == 3 and head_z > 2.0 and tail_z < -2.0, "headlights on the front, tail lights on the back, and a beam")
+	var car: Node3D = TC.new()
+	root.add_child(car)
+	car.set_physics_process(false)
+	TC.lights_on(0.0)
+	_check(not car.light_mesh.visible, "car lights are off by day")
+	TC.lights_on(1.0)
+	_check(car.light_mesh.visible and TC.light_materials()[0].emission_energy_multiplier > 1.0, "car lights are on at night")
+	# day_night drives the lamps, the car lights, the bloom and the sign plates.
+	var plate := Label3D.new()
+	plate.add_to_group("street_sign_text")
+	root.add_child(plate)
+	var env := Environment.new()
+	var sun := DirectionalLight3D.new()
+	var dn: Node = DN.new()
+	dn.setup(sun, env, null)
+	root.add_child(dn)
+	dn.apply(1.0)
+	_check(SL.lit == 1.0 and TC.lit == 1.0 and env.glow_enabled, "at night day_night lights the lamps and cars, with bloom")
+	_check(plate.modulate.v < 0.5 and Sg.plate_material().albedo_color.g < Sg.PLATE.g * 0.5, "unshaded street sign plates dim at night")
+	dn.apply(0.0)
+	_check(SL.lit == 0.0 and TC.lit == 0.0 and not env.glow_enabled and not car.light_mesh.visible, "by day they are all off again")
+	_check(plate.modulate == Color.WHITE and Sg.plate_material().albedo_color == Sg.PLATE, "and the sign plates are back to full colour")
+	dn.free()
+	sun.free()
+	plate.free()
+	car.free()
+	lamps.free()
+	who.free()
+	_finished.append("street_lights")
