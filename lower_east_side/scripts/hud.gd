@@ -1,5 +1,6 @@
 extends CanvasLayer
-## Builds the HUD in code: cash, heat, prompts, toasts, the card-game timing bar.
+## Builds the HUD in code: cash, heat, a package run's time left, prompts, toasts,
+## the card-game timing bar.
 
 const Settings := preload("res://scripts/settings.gd")
 const Controls := preload("res://scripts/controls.gd")
@@ -12,6 +13,7 @@ const TIMING_TEXT := "Press %s with the card in the zone. Between the ticks pays
 var cash_label: Label
 var heat_bar: ProgressBar
 var heat_label: Label
+var package_label: Label
 var prompt_label: Label
 var info_label: Label
 var toast_box: VBoxContainer
@@ -64,6 +66,10 @@ func _ready() -> void:
 	heat_label = _label(18, Color(1, 0.8, 0.7))
 	_anchor(heat_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 102), Vector2(240, 24))
 	heat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	package_label = _label(24, Color(1, 0.85, 0.45))  # a package run's time left
+	_anchor(package_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 128), Vector2(240, 30))
+	package_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	package_label.visible = false
 
 	prompt_label = _label(26, Color.WHITE)
 	_anchor(prompt_label, Control.PRESET_CENTER_BOTTOM, Vector2(-500, -120), Vector2(1000, 40))
@@ -268,6 +274,13 @@ func resolve_timing() -> void:
 	_timing_cb.call(hit, perfect)
 
 func _process(delta: float) -> void:
+	var pkg: Dictionary = GameState.package
+	package_label.visible = not pkg.is_empty()
+	if package_label.visible:
+		var secs := maxi(int(pkg.left), 0)
+		package_label.text = "PACKAGE  %d:%02d" % [secs / 60, secs % 60]
+		# Red for the last 10 seconds.
+		package_label.add_theme_color_override("font_color", Color(1, 0.35, 0.25) if pkg.left < 10.0 else Color(1, 0.85, 0.45))
 	if _timing:
 		_t += delta
 		_needle.position.x = needle_x()

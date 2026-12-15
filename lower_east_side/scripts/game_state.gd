@@ -25,6 +25,11 @@ var cars_hit := 0
 var goods_sold := 0
 var hands_won := 0
 var hands_lost := 0
+# The package run in progress (courier.gd): the drop-off's x and z, the seconds
+# left and the pay, or {} for none. Kept here so it saves with the run.
+var package := {}
+var courier_wait := 0.0  # seconds before the courier has another package
+var deliveries := 0
 var heat_scale := 1.0  # share of a crime's heat that counts; day_night.gd lowers it at night
 var run_seed := 0  # seeds placement, so a continued run puts things back where they were
 var _since_crime := 999.0
@@ -95,7 +100,8 @@ func heat_level() -> int:
 func to_save() -> Dictionary:
 	return {"cash": cash, "owned": owned.keys(), "goal_done": goal_done,
 		"elapsed": elapsed, "busts": busts, "seed": run_seed, "heat": heat,
-		"cars_hit": cars_hit, "goods_sold": goods_sold, "hands_won": hands_won, "hands_lost": hands_lost}
+		"cars_hit": cars_hit, "goods_sold": goods_sold, "hands_won": hands_won, "hands_lost": hands_lost,
+		"package": package, "courier_wait": courier_wait, "deliveries": deliveries}
 
 ## Restores a run from SaveGame.read(). Bad or missing fields keep their defaults.
 func load_save(d: Dictionary) -> void:
@@ -114,6 +120,10 @@ func load_save(d: Dictionary) -> void:
 	goods_sold = maxi(SaveGame.num(d, "goods_sold"), 0)
 	hands_won = maxi(SaveGame.num(d, "hands_won"), 0)
 	hands_lost = maxi(SaveGame.num(d, "hands_lost"), 0)
+	deliveries = maxi(SaveGame.num(d, "deliveries"), 0)
+	package = saved_package(d.get("package"))
+	var wait = d.get("courier_wait")
+	courier_wait = maxf(float(wait), 0.0) if typeof(wait) in [TYPE_INT, TYPE_FLOAT] else 0.0
 	# Heat comes back too, so quitting isn't a way to shake the cops. It waits the
 	# usual delay before cooling, as if the last crime had just happened.
 	var h = d.get("heat")
@@ -122,6 +132,17 @@ func load_save(d: Dictionary) -> void:
 		_since_crime = 0.0
 	cash_changed.emit(cash)
 	heat_changed.emit(heat)
+
+## A package run from a save, or {} if there is none or it doesn't make sense.
+static func saved_package(p) -> Dictionary:
+	if typeof(p) != TYPE_DICTIONARY:
+		return {}
+	for key in ["x", "z", "left", "pay"]:
+		if not typeof(p.get(key)) in [TYPE_INT, TYPE_FLOAT]:
+			return {}
+	if p.left <= 0.0:
+		return {}
+	return {"x": float(p.x), "z": float(p.z), "left": float(p.left), "pay": int(p.pay)}
 
 ## Back to a fresh run: no cash, no heat, nothing owned.
 func reset() -> void:
@@ -136,6 +157,9 @@ func reset() -> void:
 	goods_sold = 0
 	hands_won = 0
 	hands_lost = 0
+	package = {}
+	courier_wait = 0.0
+	deliveries = 0
 	_since_crime = 999.0
 	_bust_grace = 0.0
 	cash_changed.emit(cash)

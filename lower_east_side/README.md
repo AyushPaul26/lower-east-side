@@ -13,19 +13,20 @@ From that data the game generates:
 - street-name signs at corners
 - an 8-minute day: 4 minutes of daylight, then dusk, a night with lit flats and shops, and dawn (`scripts/day_night.gd`)
 - 12 people strolling the sidewalks of the main streets, moved to streets near you when you leave them behind
-- the bodega, the laundromat, the pizzeria, the PAWN & GOLD fence, the card table, the street dice stoop and parked cars, placed on open sidewalk
+- the bodega, the laundromat, the pizzeria, the PAWN & GOLD fence, the card table, the street dice stoop, the courier and parked cars, placed on open sidewalk
 
 ## The loop
 
 - Break into parked cars (E) to grab goods, then carry them to the PAWN & GOLD fence to sell. Every 3 minutes of play the fence wants one item and pays double for it. Each break-in raises heat. A car with a blinking red light on the roof has an alarm: the goods are worth more, but it adds +30 heat instead of +14.
-- An arrow at the top of the screen points to the fence while you carry goods, and to the bodega when you can buy it or its register holds $100 or more, then to the laundromat the same way once the bodega is yours, and to the pizzeria once the laundromat is. Otherwise, while you are short of the bodega's price, it points to the nearest car you can break into. It hides when the place is on screen and within 40 m.
+- An arrow at the top of the screen points to the drop-off while a package run is on, to the fence while you carry goods, and to the bodega when you can buy it or its register holds $100 or more, then to the laundromat the same way once the bodega is yours, and to the pizzeria once the laundromat is. Otherwise, while you are short of the bodega's price, it points to the nearest car you can break into. It hides when the place is on screen and within 40 m.
 - Run the FIND THE QUEEN card game: press E when the card is in the green zone; the yellow band between the white ticks pays more. You can't run it while cops are around. Esc > Card game assist slows the card and widens the zone.
 - Shoot STREET DICE on a stoop: pick a stake of $25, $50 or $100 (A/D, or the d-pad), then E to roll. 7 or 11 wins and 2, 3 or 12 loses; any other total is the point, rolled until it comes back (win) or a 7 (lose). A game raises heat either way, and it is closed while cops are around.
+- Take a package run from the COURIER (E): he names a drop-off 120 to 300 m away, the arrow points to it and the HUD counts down the time left. Hand it over (E) in time for $120 to $200, more the farther it goes. A pickup adds +6 heat, he won't deal with cops on you, and there is one run at a time, 45 seconds apart. Run out of time or get busted and the package is gone, with no pay.
 - Buy the BODEGA for $600. Its register fills while you're out; come back and collect.
 - Then buy the LAUNDROMAT for $1,500: $40 every 5 seconds, up to $600 in the register.
 - Then the PIZZERIA for $2,500: $60 every 5 seconds, up to $900. Look for the SLICE $1 board on the sidewalk.
 - Heat: Noticed at 25, cops on foot at 50, more cops at 75. Crimes at night add a quarter less heat. It cools off a few seconds after your last crime, or four times as fast, straight away, while you stand at a business you own (laying low) with no cop within 15 m. Get caught and you lose half your cash.
-- Goal: own a business and have $2,000. A results screen then shows your time, cash, busts, businesses owned, best time (kept in `user://settings.cfg`), cars hit, goods sold and card hands won and lost, and lets you keep playing or start a new run.
+- Goal: own a business and have $2,000. A results screen then shows your time, cash, busts, businesses owned, best time (kept in `user://settings.cfg`), cars hit, goods sold, card hands won and lost and packages delivered, and lets you keep playing or start a new run.
 - The run saves to `user://save.json` every 30 seconds and when you quit (from the pause menu or by closing the window), and continues on the next start. Esc > New run starts over. The autotest and screenshot poses never read or write the save.
 - Esc pauses. The game also pauses when its window loses focus. The pause menu holds the settings (mouse sensitivity, invert Y, volume, card game assist, fullscreen, also F11, and the keyboard keys, which can be rebound with Esc and F11 kept for the game), kept in `user://settings.cfg`, and the goal, controls and credits, which fade from the HUD after the first 20 seconds.
 

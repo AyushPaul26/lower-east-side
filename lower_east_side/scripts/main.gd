@@ -39,6 +39,7 @@ const Fence := preload("res://scripts/fence.gd")
 const CardTable := preload("res://scripts/card_table.gd")
 const StreetDice := preload("res://scripts/street_dice.gd")
 const Business := preload("res://scripts/business.gd")
+const Courier := preload("res://scripts/courier.gd")
 const HUD := preload("res://scripts/hud.gd")
 const KeyBindings := preload("res://scripts/key_bindings.gd")
 const MapData := preload("res://scripts/map_data.gd")
@@ -372,6 +373,15 @@ func _spawn_gameplay() -> void:
 		pizzeria.sidewalk_sign = "SLICE $1"
 		_place(pizzeria, z[1], z[3])
 		placed["pizzeria"] = pizzeria
+	# The courier contact stands at the building line. Drawn after everything else,
+	# so older saves keep their places.
+	var q = _places.pick(20, 140, used, 20, 0.8, 3)
+	if q:
+		var courier := Courier.new()
+		courier.drops = Courier.drop_spots(_places, _builder.street_samples)
+		_place(courier, q[1], q[3])
+		placed["courier"] = courier
+		print("COURIER drop-off spots=%d" % courier.drops.size())
 	# Alarms come from their own generator, so they move nothing placed above.
 	var alarms := CarTarget.alarms_for(GameState.run_seed, cars.size())
 	for i in cars.size():

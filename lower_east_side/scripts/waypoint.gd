@@ -1,6 +1,6 @@
 extends Control
 ## HUD arrow at the top of the screen that points to where the loop goes next:
-## the fence while you carry goods, the bodega when you can buy it or its
+## the drop-off while a package run is on, the fence while you carry goods, the bodega when you can buy it or its
 ## register is worth collecting, then the laundromat the same way once the bodega
 ## is yours, then the pizzeria once the laundromat is, and otherwise the nearest car to break into. Hidden when the target is on screen and close,
 ## where its floating title takes over.
@@ -13,7 +13,7 @@ var places := {}  # main.gd's placed objects: "fence", "bodega", "laundromat", "
 
 var _arrow: Polygon2D
 var _label: Label
-var target := ""  # "fence", "bodega", "laundromat", "pizzeria", "car" or ""
+var target := ""  # "drop", "fence", "bodega", "laundromat", "pizzeria", "car" or ""
 
 ## Which place the player should head for next, or "" for none. car_ready says
 ## there is a car left to break into; it is the fallback while money is short.
@@ -101,6 +101,10 @@ func _process(_delta: float) -> void:
 	var pizza := {} if pizzeria == null else {"owned": pizzeria.owned, "price": pizzeria.price, "register": pizzeria.register}
 	target = choose(player.carrying, GameState.cash, bodega.owned, bodega.price, bodega.register, car != null, laundry, pizza)
 	var node = car if target == "car" else places.get(target)
+	var courier = places.get("courier")
+	if courier and not GameState.package.is_empty():  # a package on the clock comes first
+		target = "drop"
+		node = courier.drop
 	var cam := get_viewport().get_camera_3d()
 	if node == null or cam == null:
 		visible = false
@@ -113,7 +117,9 @@ func _process(_delta: float) -> void:
 		return
 	_arrow.rotation = bearing(cam.global_transform, pos)
 	var what := "BREAK INTO A CAR"
-	if target == "fence":
+	if target == "drop":
+		what = "DELIVER THE PACKAGE"
+	elif target == "fence":
 		what = "SELL AT THE FENCE"
 		if node.has_method("wanted") and player.carrying == node.wanted():
 			what += " (WANTED)"

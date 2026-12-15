@@ -3,7 +3,7 @@ extends Node
 ##   --autotest           play through the loop headless and exit 1 on any failure
 ##   --continue-check     buy the bodega, save, restart the scene from the save and
 ##                        check the bodega comes back in the same place (exit 1 if not)
-##   --pose=edge|traffic|cards   stand somewhere useful for a screenshot
+##   --pose=edge|traffic|cards|courier|package   stand somewhere useful for a screenshot
 ##   --screenshot=out.png save a frame and quit
 ##   SIGNPROBE=<n> (env)  stand in front of shop sign n
 ## main.gd adds this node only when read_switches() finds something, and
@@ -85,6 +85,18 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 		_autotest()
 	if switches.has("--continue-check"):
 		_continue_check()
+	if switches.get("--pose") in ["courier", "package"] and placed.has("courier"):
+		# Stand on the sidewalk in front of the courier, a little to one side, facing him.
+		# "package" also takes a run, to show the HUD timer and the arrow.
+		var cs: Vector2 = placed.courier.get_meta("to_street")
+		var cp: Vector3 = placed.courier.global_position
+		var side := Vector3(-cs.y, 0, cs.x)
+		player.global_position = cp + Vector3(cs.x, 0, cs.y) * 3.0 + side * 1.5 + Vector3(0, 0.5, 0)
+		var look := cp - player.global_position
+		player.face_yaw(atan2(-look.x, -look.z) - 0.35)
+		if switches.get("--pose") == "package":
+			await get_tree().create_timer(0.3).timeout
+			placed.courier.use(player)
 	if switches.get("--pose") == "cards" and placed.has("cards"):
 		GameState.add_cash(410)
 		GameState.add_heat(30)
@@ -145,9 +157,13 @@ func _continue_check() -> void:
 			GameState.add_business(pz.business_name)
 			pz.register = 480
 		player.carry("phone")
+		var cr = _placed.get("courier")
+		if cr:
+			cr.use(player)  # a package run on the clock
 		GameState.add_heat(20.0)  # below Wanted, so no cops come for the restored run
 		get_parent().save_run()
-		_continue_expect = {"pos": biz.global_position, "register": 75, "cash": GameState.cash, "heat": GameState.heat}
+		_continue_expect = {"pos": biz.global_position, "register": 75, "cash": GameState.cash, "heat": GameState.heat,
+			"package": GameState.package.duplicate()}
 		print("CONTINUE saved bodega at %s, cash %d" % [biz.global_position, GameState.cash])
 		_check(biz.owned and FileAccess.file_exists(SaveGame.path), "the run with an owned bodega was saved")
 		if not _failures.is_empty():
@@ -170,6 +186,15 @@ func _continue_check() -> void:
 	_check(GameState.cash == want.cash, "the cash is restored (%d, saved %d)" % [GameState.cash, want.cash])
 	_check(player.carrying == "phone", "the carried goods are restored (%s)" % player.carrying)
 	_check(GameState.heat > 0.0 and GameState.heat <= want.heat, "the heat is restored (%.1f, saved %.1f)" % [GameState.heat, want.heat])
+	var pkg: Dictionary = want.package
+	var cr2 = _placed.get("courier")
+	_check(not pkg.is_empty() and cr2 != null, "a package run was saved")
+	if not pkg.is_empty() and cr2 != null:
+		var now: Dictionary = GameState.package
+		_check(not now.is_empty() and is_equal_approx(now.x, pkg.x) and is_equal_approx(now.z, pkg.z) and now.pay == pkg.pay
+			and now.left <= pkg.left + 0.01 and now.left > pkg.left - 10.0, "the package run is restored (%s, saved %s)" % [now, pkg])
+		_check(cr2.drop.visible and Vector2(cr2.drop.global_position.x, cr2.drop.global_position.z).is_equal_approx(Vector2(pkg.x, pkg.z)),
+			"the drop-off is back where it was")
 	_finish_continue_check()
 
 func _finish_continue_check() -> void:
@@ -417,4 +442,46 @@ func _autotest() -> void:
 	GameState.elapsed = real_elapsed
 	await get_tree().process_frame
 	_check(is_equal_approx(sun.light_energy, day_sun) and GameState.heat_scale == 1.0, "back in daylight the light and heat are normal")
+	# Package runs: take one from the courier, follow the arrow, deliver for the pay.
+	var courier = _placed.get("courier")
+	_check(courier != null, "courier was placed")
+	if courier:
+		var cxz := Vector2(courier.global_position.x, courier.global_position.z)
+		_check(_places.is_open(cxz) and not _places.on_road(cxz, 0.0), "courier sits on open sidewalk")
+		_calm_down()
+		GameState.courier_wait = 0.0
+		p.global_position = courier.global_position + Vector3(0, 0.5, 0)
+		await get_tree().create_timer(0.3).timeout
+		log.call("courier prompt: " + courier.prompt(p))
+		var heat_pkg := GameState.heat
+		courier.use(p)
+		var pkg: Dictionary = GameState.package
+		_check(not pkg.is_empty(), "the courier hands over a package")
+		if not pkg.is_empty():
+			var dxz := Vector2(pkg.x, pkg.z)
+			var dist := dxz.distance_to(cxz)
+			log.call("package to %.0f m away, %.0f s, $%d" % [dist, pkg.left, pkg.pay])
+			_check(dist >= courier.MIN_DIST and dist <= courier.MAX_DIST, "the drop-off is 120 to 300 m away (%.0f m)" % dist)
+			_check(_places.is_open(dxz) and not _places.on_road(dxz, 0.0), "the drop-off is on open sidewalk")
+			_check(GameState.heat > heat_pkg and GameState.heat <= heat_pkg + courier.PICKUP_HEAT, "a pickup adds a little heat")
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var dwp := get_tree().get_first_node_in_group("waypoint")
+			_check(dwp != null and dwp.target == "drop", "the waypoint points to the drop-off while a package is on")
+			_check(hud.package_label.visible, "the HUD shows the package's time left: " + hud.package_label.text)
+			p.global_position = courier.drop.global_position + Vector3(0, 0.5, 0)
+			await get_tree().create_timer(0.3).timeout
+			log.call("drop-off prompt: " + courier.drop.prompt(p))
+			var cash_pkg := GameState.cash
+			var pay: int = pkg.pay
+			var near = p.nearest_interactable()
+			_check(near == courier.drop, "standing at the drop-off, E hands the package over")
+			if near:
+				near.use(p)
+			_check(GameState.cash == cash_pkg + pay and pay >= courier.MIN_PAY and pay <= courier.MAX_PAY and GameState.deliveries == 1,
+				"delivering the package pays $%d" % pay)
+			await get_tree().process_frame  # process_frame fires before _process, so wait two
+			await get_tree().process_frame
+			_check(GameState.package.is_empty() and not hud.package_label.visible, "the run ends and the timer goes")
+		_calm_down()
 	_finish_autotest()

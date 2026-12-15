@@ -66,6 +66,7 @@ You start with nothing. **Own a business and bank $2,000 to win.**
 | **The fence** | Sell whatever you're carrying, no questions asked. He's a long walk from where you start. Every 3 minutes he asks for one item and pays double for it; his prompt says which. | $60 to $440 an item |
 | **Find the Queen** | A street card game with a timing bar. Green wins, yellow wins big, anything else loses. The dealer won't play while the cops are after you. | $55, or $90 on yellow |
 | **Street dice** | A dice game on a stoop. Pick a stake of $25, $50 or $100, then roll two dice: 7 or 11 wins, 2, 3 or 12 loses, and any other total is the point, rolled again until it comes back (win) or a 7 (lose). Win or lose, it draws heat, and nobody plays while the cops are after you. | Your stake, or you lose it |
+| **Package runs** | A courier on the sidewalk hands you a package and names a drop-off 120 to 300 m away. Get it there before the clock in the corner runs out; the arrow shows the way. It draws a little heat, he won't deal while the cops are after you, and he has one run at a time, with 45 seconds between them. Late or busted, the package is gone. | $120 to $200, more for the longer runs |
 | **The bodega** | Buy it for $600. The register fills by $25 every 5 seconds, up to $400. Come back and collect. | Steady income |
 | **The laundromat** | Buy it for $1,500 once the bodega is yours. The register fills by $40 every 5 seconds, up to $600. | Bigger income |
 | **The pizzeria** | Buy it for $2,500 once the laundromat is yours. The register fills by $60 every 5 seconds, up to $900. | The biggest income, for after the goal |
@@ -132,7 +133,8 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`player.gd`](lower_east_side/scripts/player.gd) | Movement, camera and controller bindings |
 | [`hud.gd`](lower_east_side/scripts/hud.gd) | Cash, heat, prompts and the card game's timing bar |
 | [`street_dice.gd`](lower_east_side/scripts/street_dice.gd) | The dice stoop; its panel is `dice_panel.gd` and its rules `dice_rules.gd` |
-| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to the fence, a business or a car to break into |
+| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to a drop-off, the fence, a business or a car to break into |
+| [`courier.gd`](lower_east_side/scripts/courier.gd) | The courier contact, package runs and their drop-offs |
 | [`pause_menu.gd`](lower_east_side/scripts/pause_menu.gd) | Pause menu, settings and key rebinding |
 | [`key_bindings.gd`](lower_east_side/scripts/key_bindings.gd) | Rebindable keyboard keys, saved in `settings.cfg` |
 | [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings, key bindings and the best time, kept in `settings.cfg` |
@@ -149,10 +151,10 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
 
 ```sh
-# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
-# Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal) and checks every step
+# Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal, a package run) and checks every step
 godot --headless --path lower_east_side -- --autotest
 
 # Buys the bodega, saves, restarts from the save and checks the run comes back the same

@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night", "courier"]
 
 var _failed := 0
 var _passed := 0
@@ -54,6 +54,7 @@ func _initialize() -> void:
 	await _test_fence_wanted()
 	_test_pedestrians()
 	_test_day_night()
+	await _test_courier()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1530,3 +1531,121 @@ func _test_day_night() -> void:
 	dn.free()
 	sun.free()
 	_finished.append("day_night")
+
+func _test_courier() -> void:
+	# Package runs: pay and time by distance, one run at a time, late or busted loses it.
+	var Courier = load("res://scripts/courier.gd")
+	_check(Courier.pay_for(Courier.MIN_DIST) == 120 and Courier.pay_for(Courier.MAX_DIST) == 200, "a run pays $120 at 120 m and $200 at 300 m")
+	_check(Courier.pay_for(210.0) > 120 and Courier.pay_for(210.0) < 200 and Courier.pay_for(999.0) == 200, "pay grows with distance and stops at $200")
+	var fair := true
+	for d in [120.0, 200.0, 300.0]:
+		var sprint: float = d * 1.4 / 8.0  # round the blocks at sprint speed
+		var walk: float = d * 1.4 / 4.5
+		fair = fair and Courier.time_for(d) >= sprint + 10.0 and Courier.time_for(d) < walk
+	_check(fair, "a sprint makes the drop with time to spare, a stroll doesn't")
+	var spots := [Vector2(50, 0), Vector2(0, 150), Vector2(400, 0)]
+	var rng := RandomNumberGenerator.new()
+	var all_mid := true
+	for i in 10:
+		all_mid = all_mid and Courier.pick_drop(Vector2.ZERO, spots, rng) == Vector2(0, 150)
+	_check(all_mid, "the drop-off is always 120 to 300 m from the contact")
+	_check(Courier.pick_drop(Vector2.ZERO, [Vector2(10, 0)], rng) == null, "no drop-off in range: no run")
+	# The run in progress and the delivery count are saved, and bad saves load as no run.
+	var gs := _state()
+	gs.package = {"x": 12.5, "z": -40.0, "left": 33.0, "pay": 150}
+	gs.courier_wait = 20.0
+	gs.deliveries = 4
+	var gs2 := _state()
+	gs2.load_save(JSON.parse_string(JSON.stringify(gs.to_save())))
+	_check(gs2.package == {"x": 12.5, "z": -40.0, "left": 33.0, "pay": 150} and gs2.deliveries == 4 and gs2.courier_wait == 20.0,
+		"the package run, the cooldown and the deliveries come back after a restart")
+	gs2.load_save({"package": {"x": "here", "left": 5}, "deliveries": "lots"})
+	_check(gs2.package.is_empty() and gs2.deliveries == 0, "a bad package in a save loads as no run")
+	gs2.load_save({"package": {"x": 1, "z": 2, "left": -3, "pay": 150}})
+	_check(gs2.package.is_empty(), "a package already out of time loads as no run")
+	gs2.load_save(gs.to_save())
+	gs2.reset()
+	_check(gs2.package.is_empty() and gs2.deliveries == 0 and gs2.courier_wait == 0.0, "a new run starts with no package")
+	gs.free()
+	gs2.free()
+	# The contact itself, on the real GameState.
+	var state: Node = root.get_node("GameState")
+	var saved := [state.cash, state.heat, state.package, state.deliveries, state.courier_wait, state.heat_scale, state.busts]
+	state.cash = 0
+	state.heat = 0.0
+	state.package = {}
+	state.deliveries = 0
+	state.courier_wait = 0.0
+	state.heat_scale = 1.0
+	var fake := GDScript.new()
+	fake.source_code = "extends Node3D\nvar carrying := \"\"\n"
+	fake.reload()
+	var player: Node3D = fake.new()
+	root.add_child(player)
+	var courier: Node3D = Courier.new()
+	courier.drops = [Vector2(0, 200)]
+	root.add_child(courier)
+	await process_frame
+	var told: Array[String] = []
+	var listen := func(t: String): told.append(t)
+	state.toast.connect(listen)
+	_check("package" in courier.prompt(player).to_lower(), "the contact offers a package run")
+	courier.use(player)
+	var pay: int = Courier.pay_for(200.0)
+	_check(state.package.get("pay") == pay and is_equal_approx(state.package.get("left"), Courier.time_for(200.0)),
+		"taking a package starts a run to the drop-off, with its pay and time")
+	_check(state.heat > 0.0 and state.heat <= Courier.PICKUP_HEAT, "a pickup adds a little heat (%.1f)" % state.heat)
+	_check(courier.drop.visible and Vector2(courier.drop.global_position.x, courier.drop.global_position.z).is_equal_approx(Vector2(0, 200)),
+		"the drop-off shows up where the run says")
+	_check(told.any(func(t): return "200 m" in t), "a toast names how far the drop-off is")
+	var first: Dictionary = state.package.duplicate()
+	courier.use(player)
+	_check(state.package == first, "one run at a time")
+	_check("hand over" in courier.drop.prompt(player).to_lower(), "the drop-off asks for the package")
+	courier.drop.use(player)
+	_check(state.cash == pay and state.deliveries == 1 and state.package.is_empty() and not courier.drop.visible,
+		"delivering pays $%d, counts the delivery and ends the run" % pay)
+	_check(courier.drop.prompt(player) == "", "with no run the drop-off has nothing to say")
+	courier.use(player)
+	_check(state.package.is_empty() and "come back" in courier.prompt(player).to_lower(), "the contact waits out a cooldown between runs")
+	courier._process(Courier.COOLDOWN + 0.1)
+	courier.use(player)
+	_check(not state.package.is_empty(), "after the cooldown there is another run")
+	courier._process(Courier.time_for(200.0) + 0.1)
+	_check(state.package.is_empty() and state.cash == pay and state.deliveries == 1, "running out of time loses the package, with no pay")
+	state.courier_wait = 0.0
+	courier.use(player)
+	state.bust()
+	_check(state.package.is_empty() and state.deliveries == 1, "a bust loses the package")
+	state._bust_grace = 0.0
+	state.courier_wait = 0.0
+	state.heat = 60.0
+	courier.use(player)
+	_check(state.package.is_empty() and "cops" in courier.prompt(player).to_lower(), "no package for someone the cops are after")
+	state.heat = 0.0
+	# The HUD shows the time left, and the results count deliveries.
+	var hud: CanvasLayer = load("res://scripts/hud.gd").new()
+	root.add_child(hud)
+	hud._process(0.0)
+	_check(not hud.package_label.visible, "no run: no package timer")
+	state.package = {"x": 0.0, "z": 200.0, "left": 42.4, "pay": pay}
+	hud._process(0.0)
+	_check(hud.package_label.visible and "0:42" in hud.package_label.text, "the HUD shows the package's time left (%s)" % hud.package_label.text)
+	hud.free()
+	state.deliveries = 3
+	var results: CanvasLayer = load("res://scripts/results.gd").new()
+	results._build()
+	results.record = false
+	_check("Deliveries  3" in results.summary(), "the results screen counts deliveries")
+	results.free()
+	state.toast.disconnect(listen)
+	state.cash = saved[0]
+	state.heat = saved[1]
+	state.package = saved[2]
+	state.deliveries = saved[3]
+	state.courier_wait = saved[4]
+	state.heat_scale = saved[5]
+	state.busts = saved[6]
+	courier.free()
+	player.free()
+	_finished.append("courier")
