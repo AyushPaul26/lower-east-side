@@ -67,6 +67,7 @@ You start with nothing. **Own a business and bank $2,000 to win.**
 | **Find the Queen** | A street card game with a timing bar. Green wins, yellow wins big, anything else loses. The dealer won't play while the cops are after you. | $55, or $90 on yellow |
 | **Street dice** | A dice game on a stoop. Pick a stake of $25, $50 or $100, then roll two dice: 7 or 11 wins, 2, 3 or 12 loses, and any other total is the point, rolled again until it comes back (win) or a 7 (lose). Win or lose, it draws heat, and nobody plays while the cops are after you. | Your stake, or you lose it |
 | **Package runs** | A courier on the sidewalk hands you a package and names a drop-off 120 to 300 m away. Get it there before the clock in the corner runs out; the arrow shows the way. It draws a little heat, he won't deal while the cops are after you, and he has one run at a time, with 45 seconds between them. Late or busted, the package is gone. | $120 to $200, more for the longer runs |
+| **Pickpocketing** | Come up behind or beside someone strolling the sidewalk and press E to lift their wallet. Not from the front, not on someone running, and each person has a 2-minute cooldown. It draws a little heat; one time in four they notice and run, which adds more, and more again with a cop close by. | $15 to $60 |
 | **The bodega** | Buy it for $600. The register fills by $25 every 5 seconds, up to $400. Come back and collect. | Steady income |
 | **The laundromat** | Buy it for $1,500 once the bodega is yours. The register fills by $40 every 5 seconds, up to $600. | Bigger income |
 | **The pizzeria** | Buy it for $2,500 once the laundromat is yours. The register fills by $60 every 5 seconds, up to $900. | The biggest income, for after the goal |
@@ -84,7 +85,7 @@ Every crime raises your **heat**. It starts to cool 6 seconds after your last on
 
 If a cop catches you while you're Wanted or worse, you're **busted**: they take half your cash and your heat resets.
 
-People on the sidewalk run from trouble: a break-in within 12 m, or you with the cops on your tail. If someone was within 8 m of a break-in, they are a **witness** and add +5 heat (less at night), once per car however many saw it.
+People on the sidewalk run from trouble: a break-in within 12 m, or you with the cops on your tail. If someone was within 8 m of a break-in or a pickpocketing, they are a **witness** and add +5 heat (less at night), once per crime however many saw it.
 
 <a id="quick-start"></a>
 
@@ -121,6 +122,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 - **591 buildings** are extruded from their real footprints, at their mapped height, or 4 to 6 floors when the height isn't mapped.
 - **Streets** are laid at their real widths, with lane markings, and a ring of backdrop blocks closes off the edge of the map.
 - **Gameplay is placed by searching the map**, not by hand. The bodega, laundromat, pizzeria, card table, dice stoop and fence go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
+- **Rain showers** roll in every few minutes and last a minute or two. The sky goes grey, the streets turn wet and glossy and reflect the street lamps and shop windows, and the rain hisses. It's only atmosphere: nothing about the game changes in the rain.
 - **Every run is different.** You start on a random sidewalk near the middle of the map, and everything else is placed around you.
 
 | Script | Job |
@@ -140,6 +142,8 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`street_dice.gd`](lower_east_side/scripts/street_dice.gd) | The dice stoop; its panel is `dice_panel.gd` and its rules `dice_rules.gd` |
 | [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to a drop-off, the fence, a business or a car to break into |
 | [`courier.gd`](lower_east_side/scripts/courier.gd) | The courier contact, package runs and their drop-offs |
+| [`pickpocket.gd`](lower_east_side/scripts/pickpocket.gd) | Lifting a wallet from someone on the sidewalk |
+| [`weather.gd`](lower_east_side/scripts/weather.gd) | Rain showers: streaks, wet streets, greyer light and the rain sound |
 | [`pause_menu.gd`](lower_east_side/scripts/pause_menu.gd) | Pause menu, settings and key rebinding |
 | [`key_bindings.gd`](lower_east_side/scripts/key_bindings.gd) | Rebindable keyboard keys, saved in `settings.cfg` |
 | [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings, key bindings and the best time, kept in `settings.cfg` |
@@ -156,7 +160,7 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
 
 ```sh
-# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs, witnesses, street lamps and car lights
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs, witnesses, street lamps and car lights, rain showers, pickpocketing
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
 # Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal, a package run) and checks every step
@@ -190,6 +194,8 @@ There are more debug switches, such as screenshot poses, in [`lower_east_side/RE
 - [x] Street dice
 - [x] A second business: the laundromat
 - [x] A third business: the pizzeria
+- [x] Pickpocketing
+- [x] Rain showers
 - [ ] More businesses to own
 
 <a id="contributing"></a>
