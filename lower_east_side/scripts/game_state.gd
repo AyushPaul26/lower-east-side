@@ -30,6 +30,7 @@ var hands_lost := 0
 var package := {}
 var courier_wait := 0.0  # seconds before the courier has another package
 var deliveries := 0
+var wallets := 0  # wallets lifted (pickpocket.gd)
 var heat_scale := 1.0  # share of a crime's heat that counts; day_night.gd lowers it at night
 var run_seed := 0  # seeds placement, so a continued run puts things back where they were
 var _since_crime := 999.0
@@ -101,7 +102,7 @@ func to_save() -> Dictionary:
 	return {"cash": cash, "owned": owned.keys(), "goal_done": goal_done,
 		"elapsed": elapsed, "busts": busts, "seed": run_seed, "heat": heat,
 		"cars_hit": cars_hit, "goods_sold": goods_sold, "hands_won": hands_won, "hands_lost": hands_lost,
-		"package": package, "courier_wait": courier_wait, "deliveries": deliveries}
+		"package": package, "courier_wait": courier_wait, "deliveries": deliveries, "wallets": wallets}
 
 ## Restores a run from SaveGame.read(). Bad or missing fields keep their defaults.
 func load_save(d: Dictionary) -> void:
@@ -121,6 +122,7 @@ func load_save(d: Dictionary) -> void:
 	hands_won = maxi(SaveGame.num(d, "hands_won"), 0)
 	hands_lost = maxi(SaveGame.num(d, "hands_lost"), 0)
 	deliveries = maxi(SaveGame.num(d, "deliveries"), 0)
+	wallets = maxi(SaveGame.num(d, "wallets"), 0)
 	package = saved_package(d.get("package"))
 	var wait = d.get("courier_wait")
 	courier_wait = maxf(float(wait), 0.0) if typeof(wait) in [TYPE_INT, TYPE_FLOAT] else 0.0
@@ -160,6 +162,7 @@ func reset() -> void:
 	package = {}
 	courier_wait = 0.0
 	deliveries = 0
+	wallets = 0
 	_since_crime = 999.0
 	_bust_grace = 0.0
 	cash_changed.emit(cash)
