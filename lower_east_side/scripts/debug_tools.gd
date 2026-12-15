@@ -685,6 +685,31 @@ func _autotest() -> void:
 			await get_tree().process_frame
 			_check(GameState.package.is_empty() and not hud.package_label.visible, "the run ends and the timer goes")
 		_calm_down()
+	# Pickpocketing: from behind a walker, E lifts a wallet; from in front it doesn't.
+	var mark: Node3D = null
+	for ped in get_tree().get_nodes_in_group("pedestrians"):
+		if not ped.fleeing() and ped.path.size() >= 2 and ped.pickpocket != null:
+			mark = ped
+			break
+	_check(mark != null, "there is a walker to pick a pocket from")
+	if mark:
+		_calm_down()
+		var pp = mark.pickpocket
+		pp.notice_chance = 0.0
+		var face: Vector3 = mark.heading3()
+		p.global_position = mark.global_position + face * 1.0 + Vector3(0, 0.5, 0)
+		_check(pp.prompt(p) == "", "no wallet to lift from in front of a walker")
+		p.global_position = mark.global_position - face * 1.0 + Vector3(0, 0.5, 0)
+		log.call("pickpocket prompt: " + pp.prompt(p))
+		var cash_pp := GameState.cash
+		var wallets_pp: int = GameState.wallets
+		pp.use(p)
+		var got := GameState.cash - cash_pp
+		_check(GameState.wallets == wallets_pp + 1 and got >= pp.PAY_MIN and got <= pp.PAY_MAX,
+			"from behind, E lifts a wallet for $%d" % got)
+		_check(pp.prompt(p) == "", "the same walker can't be lifted again straight away")
+		pp.notice_chance = pp.NOTICE_CHANCE
+		_calm_down()
 	# Camera feel: next to a real facade, with the arm grazing it, the camera keeps
 	# clear of every wall.
 	var wall_plane = _stand_by_wall()
