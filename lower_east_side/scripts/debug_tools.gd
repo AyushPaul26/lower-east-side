@@ -278,10 +278,40 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 		if switches.has("--screenshot"):
 			get_viewport().get_texture().get_image().save_png(switches["--screenshot"])
 			get_tree().quit()
+	if switches.get("--pose") in ["pigeons", "pigeons_fly"]:
+		_pose_pigeons(switches["--pose"] == "pigeons_fly")
 	if switches.get("--pose") == "wall":
 		_stand_by_wall()
 	if switches.get("--pose") in ["tag", "tagged"]:
 		_pose_tag(switches["--pose"] == "tagged")
+
+## --pose=pigeons: a few metres down the sidewalk from the nearest flock, looking at
+## it. --pose=pigeons_fly: the same flock, caught taking off.
+func _pose_pigeons(fly: bool) -> void:
+	var birds = get_tree().get_first_node_in_group("pigeons")
+	if birds == null or birds.flocks.is_empty():
+		return
+	for c in get_tree().get_nodes_in_group("traffic"):
+		c.set_physics_process(false)  # hold still, so no car scares them first
+	var pxz := Vector2(player.global_position.x, player.global_position.z)
+	var f = birds.flocks[0]
+	for fl in birds.flocks:
+		if fl.c.distance_to(pxz) < f.c.distance_to(pxz):
+			f = fl
+	var to_road: Vector2 = Vector2(-f.dir.y, f.dir.x)
+	if not _places.on_road(f.c + to_road * 4.0, 0.0):
+		to_road = -to_road
+	var stand: Vector2 = f.c + f.dir * 3.5 + to_road * 1.2
+	player.global_position = Vector3(stand.x, 0.6, stand.y)
+	var look: Vector2 = f.c - stand
+	player.face_yaw(atan2(-look.x, -look.y) - 0.45)  # the flock just right of the player
+	if fly:
+		await get_tree().create_timer(0.8).timeout
+		birds.scatter(f, stand, "pose")
+		await get_tree().create_timer(0.45).timeout
+		if switches.has("--screenshot"):
+			get_viewport().get_texture().get_image().save_png(switches["--screenshot"])
+			get_tree().quit()
 
 ## --pose=tag: in front of the tag spot nearest the start, spraying, caught partway
 ## with the HUD's bar up. --pose=tagged: the same gate with the tag finished.
@@ -830,7 +860,60 @@ func _autotest() -> void:
 		_check(tcars.is_empty() or lit_cars.call() > 0, "at night the cars have their lights on")
 		GameState.elapsed = real_elapsed
 		await get_tree().process_frame
+	await _autotest_pigeons(log)
 	_finish_autotest()
+
+## Pigeons: flocks peck on open sidewalk near the player, stay put while the player
+## stands a way off, and scatter into the air when the player sprints through one.
+func _autotest_pigeons(log: Callable) -> void:
+	var birds = get_tree().get_first_node_in_group("pigeons")
+	_check(birds != null, "pigeons were spawned")
+	if birds == null:
+		return
+	_calm_down()
+	birds.dark_override = 0.0  # a day without rain, whatever the clock and the sky say
+	birds.rain_override = 0.0
+	# Hold the traffic still, so no passing car scares the flock first.
+	var cars := get_tree().get_nodes_in_group("traffic")
+	for c in cars:
+		c.set_physics_process(false)
+	birds.respawn()
+	await get_tree().process_frame
+	var pxz := Vector2(player.global_position.x, player.global_position.z)
+	var near: Array = birds.flocks_near(pxz, birds.START_MAX + 1.0)
+	log.call("pigeons: %d flocks, %d birds, %d near the player" % [birds.flocks.size(), birds.bird_count(), near.size()])
+	_check(near.size() >= 2 and birds.bird_count() <= birds.MAX_BIRDS, "flocks of pigeons peck near the player (%d)" % near.size())
+	_check(birds.flocks.all(func(f): return f.birds.size() >= birds.FLOCK_MIN and f.birds.size() <= birds.FLOCK_MAX), "each flock has 5 to 12 birds")
+	var off: Array = birds.flocks.filter(func(f): return not _places.is_open(f.c) or _places.on_road(f.c, 0.0))
+	_check(off.is_empty(), "pigeons stand on open sidewalk, not in the road or a building (%d don't)" % off.size())
+	var f = null
+	for fl in near:
+		var clear: bool = cars.all(func(c): return Vector2(c.global_position.x, c.global_position.z).distance_to(fl.c) > 12.0)
+		if clear and (f == null or fl.c.distance_to(pxz) < f.c.distance_to(pxz)):
+			f = fl
+	if f == null:
+		_check(false, "a flock clear of the traffic to sprint through")
+	else:
+		var along: Vector2 = f.dir
+		var from: Vector2 = f.c - along * 8.0
+		player.global_position = Vector3(from.x, 0.6, from.y)
+		await get_tree().create_timer(0.5).timeout
+		_check(f.state == birds.GROUND, "a flock pecks on while the player stands 8 m off")
+		var scared: int = birds.scatters
+		var step: Vector3 = Vector3(along.x, 0.0, along.y) * player.sprint_speed / Engine.physics_ticks_per_second
+		for i in int(16.0 / step.length()):
+			await get_tree().physics_frame
+			player.global_position += step
+		log.call("sprinted through a flock: %s" % birds.last_reason)
+		_check(birds.scatters > scared and f.state == birds.FLYING and birds.last_reason in ["run", "close"],
+			"sprinting through a flock scatters it (%s)" % birds.last_reason)
+		await get_tree().create_timer(0.8).timeout
+		_check(f.birds.all(func(b): return b.p.y > 1.0), "the scattered pigeons fly up")
+	for c in cars:
+		if is_instance_valid(c):
+			c.set_physics_process(true)
+	birds.dark_override = -1.0
+	birds.rain_override = -1.0
 
 ## Graffiti: the spots sit on bare sidewalk fronts; tagging one pays the crew's fee,
 ## draws a little heat and leaves the decal; walking off stops it; with nothing more
