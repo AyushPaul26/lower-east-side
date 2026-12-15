@@ -41,6 +41,7 @@ const CardTable := preload("res://scripts/card_table.gd")
 const StreetDice := preload("res://scripts/street_dice.gd")
 const Business := preload("res://scripts/business.gd")
 const Courier := preload("res://scripts/courier.gd")
+const Graffiti := preload("res://scripts/graffiti.gd")
 const HUD := preload("res://scripts/hud.gd")
 const KeyBindings := preload("res://scripts/key_bindings.gd")
 const MapData := preload("res://scripts/map_data.gd")
@@ -411,6 +412,8 @@ func _spawn_gameplay() -> void:
 	waypoint.places = placed
 	hud.add_child(waypoint)
 	var shop_signs := Signs.add_shop_signs(_city, _builder.roads, _builder.shop_edges)
+	# Tag spots go on shut storefronts the signs left bare, so they come after the signs.
+	placed["tags"] = _place_tags(shop_signs)
 	if _debug_tools:
 		_debug_tools.probe_sign(shop_signs)
 	_spawn_traffic(8)
@@ -419,6 +422,32 @@ func _spawn_gameplay() -> void:
 	_start_ambience()
 	if _debug_tools:
 		_debug_tools.after_spawn(placed, _builder.street_samples, _builder.bmax, _places)
+
+## The crew's tag spots: shut storefronts on the main streets, clear of shop signs,
+## street signs and gameplay. They draw from their own generator, seeded by the run,
+## so they move nothing else and a continued run finds them where they were.
+func _place_tags(shop_signs: Node3D) -> Array:
+	var avoid := []
+	for l in shop_signs.get_children():
+		avoid.append(Vector3(l.global_position.x, l.global_position.z, Graffiti.SIGN_CLEAR))
+	for n in _city.get_children():
+		if n is Interactable:
+			avoid.append(Vector3(n.global_position.x, n.global_position.z, Graffiti.GAMEPLAY_CLEAR))
+		elif n is Label3D and n.is_in_group("street_sign_text"):
+			avoid.append(Vector3(n.global_position.x, n.global_position.z, Graffiti.SIGN_CLEAR))
+	var cands := Graffiti.candidate_fronts(_builder.shop_edges, _places.on_road, _places.is_open, _builder.street_samples, avoid)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameState.run_seed + 7919
+	var spots := []
+	for c in Graffiti.choose(cands, _spawn_xz, Graffiti.SPOTS, rng):
+		var spot := Graffiti.new()
+		spot.pay = Graffiti.pay_for(c.w)
+		spot.style = Graffiti.style_for(c.stand)
+		_place(spot, c.stand, c.n)
+		spot.apply_saved()
+		spots.append(spot)
+	print("TAG_SPOTS %d of %d bare fronts, %d tagged" % [spots.size(), cands.size(), spots.filter(func(s): return s.tagged).size()])
+	return spots
 
 func _spawn_traffic(count: int) -> void:
 	# Cars start spread over the longest streets near the player, away from each other.

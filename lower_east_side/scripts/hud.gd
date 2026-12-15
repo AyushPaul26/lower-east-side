@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Builds the HUD in code: cash, heat, a package run's time left, prompts, toasts,
-## the card-game timing bar.
+## the card-game timing bar and the bar for spraying a tag.
 
 const Settings := preload("res://scripts/settings.gd")
 const Controls := preload("res://scripts/controls.gd")
@@ -24,6 +24,7 @@ var cash_label: Label
 var heat_bar: ProgressBar
 var heat_label: Label
 var package_label: Label
+var spray_bar: ProgressBar
 var prompt_label: Label
 var info_label: Label
 var toast_box: VBoxContainer
@@ -80,6 +81,19 @@ func _ready() -> void:
 	_anchor(package_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 128), Vector2(240, 30))
 	package_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	package_label.visible = false
+
+	# How far a tag has got while you spray (graffiti.gd), just above the prompt.
+	spray_bar = ProgressBar.new()
+	spray_bar.show_percentage = false
+	spray_bar.max_value = 1.0
+	spray_bar.step = 0.0
+	_anchor(spray_bar, Control.PRESET_CENTER_BOTTOM, Vector2(-160, -150), Vector2(320, 16))
+	var spray_fill := StyleBoxFlat.new()
+	spray_fill.bg_color = Color(0.95, 0.3, 0.75)
+	spray_bar.add_theme_stylebox_override("fill", spray_fill)
+	spray_bar.add_theme_stylebox_override("background", track)
+	add_child(spray_bar)
+	spray_bar.visible = false
 
 	prompt_label = _label(26, Color.WHITE)
 	_anchor(prompt_label, Control.PRESET_CENTER_BOTTOM, Vector2(-500, -120), Vector2(1000, 40))
@@ -153,6 +167,11 @@ func _on_heat(h: float) -> void:
 
 func set_prompt(text: String) -> void:
 	prompt_label.text = text
+
+## Shows how far a tag has got, 0 to 1, or hides the bar for anything below 0.
+func set_spray(frac: float) -> void:
+	spray_bar.visible = frac >= 0.0
+	spray_bar.value = clampf(frac, 0.0, 1.0)
 
 var _last_toast := ""
 var _last_toast_t := -10.0
