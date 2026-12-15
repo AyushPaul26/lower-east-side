@@ -2,7 +2,8 @@ extends Node3D
 ## Rain showers: now and then a 1-2 minute shower fades in and out. Streaks fall
 ## around the camera, the light and sky go greyer, the streets turn dark and glossy
 ## (the `wetness` uniform in street.gdshader) and dry off slowly afterwards, and a
-## rain hiss loops. Atmosphere only: no gameplay rule reads it.
+## rain hiss loops, and walkers hurry and some open umbrellas (pedestrian.gd).
+## Atmosphere only: no gameplay rule reads it.
 ##
 ## The schedule comes from GameState.elapsed and run_seed, so a continued run gets the
 ## same weather at the same hour. It runs after day_night.gd each frame (process_priority)
@@ -17,7 +18,12 @@ const MARGIN := 20.0  # dry seconds kept at both ends of a slot, so showers neve
 const FADE := 15.0  # seconds to fade a shower in, and out
 const WET_RISE := 20.0  # seconds for the streets to soak through at full rain
 const DRY_TIME := 90.0  # seconds for soaked streets to dry once the rain stops
-const MAX_DROPS := 800  # the particle cap; light rain shows a share of it
+const CLOUD_LEAD := 15.0  # seconds the sky greys before a shower, and stays grey after it
+const MAX_DROPS := 1000  # the particle cap; light rain shows a share of it
+const DROP_BOX := 9.0  # half-width of the box the streaks fall in, around a point ahead of the camera
+const DROP_LIFE := 0.55  # seconds a streak falls: from DROP_TOP above the camera to just under the street
+const DROP_TOP := 9.0
+const SSR_STEPS := 32  # ray steps for the wet-street reflections (Godot's default is 64)
 const MIX_RATE := 22050.0
 const RAIN_VOLUME := 0.35  # linear volume of the hiss at full rain
 const RAIN_GREY := Color(0.58, 0.6, 0.64)  # fog colour of a grey day
@@ -65,32 +71,47 @@ static func intensity(elapsed: float, run_seed: int) -> float:
 		return 0.0
 	return envelope(elapsed - s.start, s.length) * s.strength
 
+## How overcast the sky is, 0..1: like intensity, but the clouds come CLOUD_LEAD
+## seconds before the rain and leave CLOUD_LEAD seconds after it, so a shower
+## doesn't start out of a bright sky. Always at least the rain itself.
+static func overcast(elapsed: float, run_seed: int) -> float:
+	var s := shower(floori(elapsed / PERIOD), run_seed)
+	if s.is_empty():
+		return 0.0
+	var since: float = elapsed - s.start + CLOUD_LEAD
+	return envelope(since, s.length + 2.0 * CLOUD_LEAD) * s.strength
+
 ## Street wetness after `delta` seconds: soaks up toward the rain quickly, dries slowly.
 static func wetness_step(wet: float, rain_now: float, delta: float) -> float:
 	if rain_now > wet:
 		return minf(rain_now, wet + delta / WET_RISE)
 	return maxf(rain_now, wet - delta / DRY_TIME)
 
-## The look for a rain strength r, darkness d (day_night.gd: 0 day, 1 night) and
-## street wetness. Multipliers apply on top of what day_night.gd set this frame.
-static func look(r: float, d: float, wet: float) -> Dictionary:
+## The look for a rain strength r, darkness d (day_night.gd: 0 day, 1 night),
+## street wetness and cloud cover (overcast(); below 0 means the same as r).
+## Multipliers apply on top of what day_night.gd set this frame.
+static func look(r: float, d: float, wet: float, cloud := -1.0) -> Dictionary:
 	r = clampf(r, 0.0, 1.0)
 	d = clampf(d, 0.0, 1.0)
+	var c := r if cloud < 0.0 else clampf(maxf(cloud, r), 0.0, 1.0)
 	return {
-		"sun": 1.0 - 0.6 * r,  # clouds over the sun (or the moon)
-		"sun_grey": 0.5 * r,  # share of grey in the sunlight
-		"ambient": 1.0 - 0.15 * r,
-		"sky": 1.0 - 0.35 * r,
+		"sun": 1.0 - 0.6 * c,  # clouds over the sun (or the moon)
+		"sun_grey": 0.5 * c,  # share of grey in the sunlight
+		"ambient": 1.0 - 0.15 * c,
+		"sky": 1.0 - 0.35 * c,
 		"fog_color": RAIN_GREY.lerp(RAIN_GREY_NIGHT, d),
-		"fog_mix": 0.7 * r,
-		"fog_density": 1.0 + 4.0 * r,  # times the scene's own
-		"fog_sky": 0.55 * r,  # added to how much fog greys the sky
-		"saturation": 1.0 - 0.25 * r,
+		"fog_mix": 0.7 * c,
+		"fog_density": 1.0 + 4.0 * r,  # times the scene's own: the rain itself, not the clouds
+		"fog_sky": 0.55 * c,  # added to how much fog greys the sky
+		"saturation": 1.0 - 0.25 * c,
 		"wetness": clampf(wet, 0.0, 1.0),
+		"raining": r,  # ripples in the puddles
 		"reflect": wet > 0.3,  # screen-space reflections on the wet streets
 		"drops": r,  # share of MAX_DROPS shown
-		"streak": lerpf(0.4, 0.22, d) * minf(1.0, r * 2.0),  # streak opacity
-		"streak_light": lerpf(1.0, 0.3, d),  # streaks catch less light at night
+		# Streak opacity: many faint streaks rather than a few bright sticks, and a
+		# light shower shows fewer of them rather than fainter ones.
+		"streak": lerpf(0.3, 0.2, d) * minf(1.0, r * 2.0),
+		"streak_light": lerpf(1.0, 0.35, d),  # streaks catch less light at night
 		"volume": RAIN_VOLUME * r,
 	}
 
@@ -127,31 +148,42 @@ func setup(sun_light: DirectionalLight3D, environment: Environment, streets: Arr
 		_base = {"fog_density": env.fog_density, "fog_sky": env.fog_sky_affect,
 			"adjust": env.adjustment_enabled, "saturation": env.adjustment_saturation,
 			"ssr": env.ssr_enabled}
+		if not env.ssr_enabled:
+			# Our own reflections, on only while the streets are wet: fewer ray steps than the
+			# default 64 (wet asphalt is rough enough to hide it) and a soft fade at the edges.
+			env.ssr_max_steps = SSR_STEPS
+			env.ssr_fade_in = 0.15
+			env.ssr_fade_out = 2.0
+			env.ssr_depth_tolerance = 0.5
 
 func _ready() -> void:
 	name = "Weather"
+	add_to_group("weather")  # pedestrian.gd reads `rain` to hurry and open umbrellas
 	process_priority = 10  # after day_night.gd, whose values it scales
 	_noise.rng.randomize()
 	_drops = GPUParticles3D.new()
 	_drops.name = "Rain"
 	_drops.amount = MAX_DROPS
 	_drops.amount_ratio = 0.0
-	_drops.lifetime = 0.85
+	_drops.lifetime = DROP_LIFE
 	_drops.local_coords = false
 	_drops.emitting = false
 	_drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_drops.visibility_aabb = AABB(Vector3(-20, -26, -20), Vector3(40, 30, 40))
+	# Drops beyond about 13 m are under a pixel wide and the fog greys them anyway, so
+	# the streaks fill a small box close to the camera densely instead of a big one thinly.
+	_drops.visibility_aabb = AABB(Vector3(-DROP_BOX - 1, -DROP_TOP - 6, -DROP_BOX - 1),
+		Vector3(DROP_BOX * 2 + 2, DROP_TOP + 8, DROP_BOX * 2 + 2))
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(16, 0.5, 16)
+	pm.emission_box_extents = Vector3(DROP_BOX, 0.5, DROP_BOX)
 	pm.direction = Vector3.DOWN
-	pm.spread = 2.0
+	pm.spread = 1.5
 	pm.initial_velocity_min = 22.0
-	pm.initial_velocity_max = 26.0
+	pm.initial_velocity_max = 27.0
 	pm.gravity = Vector3.ZERO
 	_drops.process_material = pm
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.025, 0.75)
+	quad.size = Vector2(0.012, 0.5)
 	_drop_mat = ShaderMaterial.new()
 	_drop_mat.shader = load("res://shaders/rain.gdshader")
 	quad.material = _drop_mat
@@ -168,7 +200,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	rain = forced if forced >= 0.0 else intensity(GameState.elapsed, GameState.run_seed)
 	wetness = wetness_step(wetness, rain, delta) if forced < 0.0 else rain
-	apply(look(rain, DayNight.darkness(GameState.elapsed), wetness))
+	var cloud := forced if forced >= 0.0 else overcast(GameState.elapsed, GameState.run_seed)
+	apply(look(rain, DayNight.darkness(GameState.elapsed), wetness, cloud))
 	_follow_camera()
 	_feed_sound(rain)
 
@@ -197,6 +230,7 @@ func apply(l: Dictionary) -> void:
 					break
 	for m in street_materials:
 		(m as ShaderMaterial).set_shader_parameter("wetness", l.wetness)
+		(m as ShaderMaterial).set_shader_parameter("raining", l.get("raining", 0.0))
 	if _drops:
 		_drops.emitting = l.drops > 0.001
 		_drops.amount_ratio = l.drops
@@ -221,7 +255,7 @@ func _follow_camera() -> void:
 		return
 	var ahead := -cam.global_transform.basis.z
 	ahead.y = 0.0
-	_drops.global_position = cam.global_position + ahead.normalized() * 8.0 + Vector3(0, 12, 0)
+	_drops.global_position = cam.global_position + ahead.normalized() * (DROP_BOX - 3.0) + Vector3(0, DROP_TOP, 0)
 
 func _feed_sound(_r: float) -> void:
 	if _playback == null:
