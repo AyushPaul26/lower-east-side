@@ -7,7 +7,38 @@ const GROUP := "polish"
 static func run(t: SceneTree) -> void:
 	_debug_runs_keep_focus(t)
 	_courier_walk(t)
+	await _smooth_camera(t)
 	t._finished.append(GROUP)
+
+static func _smooth_camera(t: SceneTree) -> void:
+	# The body moves in physics steps; the drawn body and the camera go between them.
+	var player: CharacterBody3D = load("res://scripts/player.gd").new()
+	t.root.add_child(player)
+	player.global_position = Vector3.ZERO
+	await t.process_frame
+	player.set_physics_process(false)
+	player._tick_from = Vector3.ZERO  # as if one physics step had moved it 1 m
+	player._tick_to = Vector3(1, 0, 0)
+	player.global_position = Vector3(1, 0, 0)
+	var half: Vector3 = player.drawn_position(0.5)
+	t._check(half.is_equal_approx(Vector3(0.5, 0, 0)), "halfway between physics steps, the body is drawn halfway (%s)" % half)
+	player._place_camera(0.0, half)
+	var cam_half: Vector3 = player._cam.global_position
+	var body_half: Vector3 = player._visual.global_position
+	player._place_camera(0.0, player.drawn_position(1.0))
+	var cam_step: float = player._cam.global_position.x - cam_half.x
+	t._check(is_equal_approx(cam_step, 0.5) and is_equal_approx(body_half.x, 0.5) and is_equal_approx(player._visual.global_position.x, 1.0),
+		"the camera and the drawn body move together between steps (camera %.2f m, body at %.2f then %.2f)" % [cam_step, body_half.x, player._visual.global_position.x])
+	player.global_position = Vector3(50, 0, 0)  # a respawn or a pose, from outside the physics step
+	t._check(player.drawn_position(0.3).is_equal_approx(Vector3(50, 0, 0)), "a move from outside shows at once, not slid to")
+	player._tick_to = Vector3(1, 0, 0)
+	player.global_position = Vector3(1.1, 0, 0)
+	player._end_tick()
+	t._check(player._tick_from.is_equal_approx(Vector3(1, 0, 0)), "a physics step's move is drawn between its two ends")
+	player.global_position = Vector3(40, 0, 0)
+	player._end_tick()
+	t._check(player._tick_from.is_equal_approx(Vector3(40, 0, 0)), "a jump of more than %d m in one step (a respawn) is not slid across" % player.TELEPORT)
+	player.free()
 
 static func _debug_runs_keep_focus(t: SceneTree) -> void:
 	var PauseMenu = load("res://scripts/pause_menu.gd")
