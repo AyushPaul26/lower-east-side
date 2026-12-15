@@ -28,6 +28,47 @@ var _places  # placement.gd
 var _failures: Array[String] = []
 var _shot_frames := 0
 
+## A check run that hasn't finished by then fails with the last step it reached,
+## well inside CI's 300 s limit, rather than being killed without a reason.
+const WATCHDOG_SECS := 240.0
+## How a check run ends; tests swap it for a recorder.
+var quit_fn: Callable = func(code: int): get_tree().quit(code)
+var _done := false  # a check run quits once, whatever calls finish again
+var _step := "start"  # the last step the autotest logged, for the watchdog
+var _errors: ErrorCatcher
+
+## Catches script errors (a null access, a bad call) while a check run is on. They
+## don't stop the run by themselves, so without this one could break a step
+## silently, or stop the autotest's coroutine so it never finishes.
+class ErrorCatcher extends Logger:
+	var _lock := Mutex.new()
+	var _on := false
+	var _caught: Array[String] = []
+
+	func capture(on: bool) -> void:
+		_lock.lock()
+		_on = on
+		_lock.unlock()
+
+	func caught() -> Array[String]:
+		_lock.lock()
+		var out := _caught.duplicate()
+		_lock.unlock()
+		return out
+
+	# Called from any thread, for every error the engine logs.
+	func _log_error(_function: String, file: String, line: int, code: String, rationale: String,
+			_editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type != ERROR_TYPE_SCRIPT:
+			return  # plain push_error()s, ours included, are reported where they happen
+		_lock.lock()
+		if _on:
+			_caught.append("%s:%d: %s" % [file, line, rationale if rationale != "" else code])
+		_lock.unlock()
+
+func _is_check_run() -> bool:
+	return switches.has("--autotest") or switches.has("--continue-check")
+
 static func read_switches() -> Dictionary:
 	var out := {}
 	if not OS.is_debug_build():
@@ -40,6 +81,71 @@ static func read_switches() -> Dictionary:
 
 func _ready() -> void:
 	set_process(switches.has("--screenshot") or switches.has("--bench"))
+	if _is_check_run():
+		_errors = ErrorCatcher.new()
+		_errors.capture(true)
+		OS.add_logger(_errors)
+		var dog := Timer.new()
+		dog.wait_time = WATCHDOG_SECS
+		dog.one_shot = true
+		dog.autostart = true
+		dog.process_mode = Node.PROCESS_MODE_ALWAYS  # the results screen pauses the game
+		dog.timeout.connect(_on_watchdog)
+		add_child(dog)
+
+func _exit_tree() -> void:
+	if _errors:
+		OS.remove_logger(_errors)
+		if not _done:
+			_carried_errors.append_array(_errors.caught())  # the continue check's first pass
+
+## Script errors caught by a check run's first pass, before the continue check
+## reloads the scene; the second pass reports them.
+static var _carried_errors: Array[String] = []
+
+func _on_watchdog() -> void:
+	if _done:
+		return
+	_check(false, "the check run finished within %d s (timed out after: %s)" % [WATCHDOG_SECS, _step])
+	if switches.has("--continue-check"):
+		_finish_continue_check()
+	else:
+		_finish_autotest()
+
+## Every failed check, one AUTOTEST FAIL line each, script errors included. Printed
+## last, so the end of a failed run's log always says why it exits 1.
+func failure_report() -> String:
+	var lines: Array[String] = []
+	for f in _failures:
+		lines.append("AUTOTEST FAIL " + f)
+	return "\n".join(lines)
+
+## Ends a check run once: turns caught script errors into failures, restates the
+## failures and quits with 1 if there are any. Returns false if it already ended.
+func _end_check_run(label: String) -> bool:
+	if _done:
+		print("%s already finished; ignoring a second finish" % label)
+		return false
+	_done = true
+	if _errors:
+		_errors.capture(false)
+		for e in _carried_errors + _errors.caught():
+			_check(false, "no script errors (%s)" % e)
+		_carried_errors.clear()
+	if not _failures.is_empty():
+		print(failure_report())
+	print("%s %s: %d failure(s)" % [label, "FAILED" if _failures.size() > 0 else "PASSED", _failures.size()])
+	return true
+
+## Stops sounds still playing and gives the audio thread a moment to drop them, so
+## the engine doesn't report their streams as leaked at exit.
+func _quit_cleanly(code: int) -> void:
+	for p in get_tree().root.find_children("*", "AudioStreamPlayer", true, false) \
+			+ get_tree().root.find_children("*", "AudioStreamPlayer3D", true, false):
+		p.stop()
+	if is_inside_tree():
+		await get_tree().create_timer(0.1, true, false, true).timeout
+	quit_fn.call(code)
 
 func _process(_delta: float) -> void:
 	if switches.has("--bench"):
@@ -177,22 +283,32 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 
 ## Stands the player 0.8 m from the nearest facade, with the camera arm grazing the
 ## wall at a shallow angle, where a thin camera ray let the view clip into it.
-## Returns the wall's face as a plane, or null if no wall is within 12 m.
+## Looks from where the player stands first; if no wall is within 12 m there (the
+## autotest comes here from a courier drop-off, which can be out in the open), it
+## looks from each business, the fence and the hustles, which stand by building lines.
+## Returns the wall's face as a plane, or null if no wall is within 12 m of any of them.
 func _stand_by_wall():
 	var space := player.get_world_3d().direct_space_state
-	var from := player.global_position + Vector3(0, 1.6, 0)
-	for i in 16:
-		var a := TAU * i / 16.0
-		var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(sin(a), 0, cos(a)) * 12.0, 1, [player.get_rid()])
-		var hit := space.intersect_ray(q)
-		if hit.is_empty() or absf(hit.normal.y) > 0.3:
-			continue
-		var n: Vector3 = hit.normal
-		var along := n.cross(Vector3.UP)
-		player.global_position = Vector3(hit.position.x, player.global_position.y, hit.position.z) + n * 0.8
-		var arm := along * cos(0.2) - n * sin(0.2)  # the way the camera hangs back from the player
-		player.face_yaw(atan2(arm.x, arm.z))
-		return Plane(n, hit.position)
+	var starts: Array[Vector3] = [player.global_position]
+	for key in ["pizzeria", "laundromat", "bodega", "fence", "cards", "dice"]:
+		var n = _placed.get(key)
+		if n is Node3D:
+			starts.append(Vector3(n.global_position.x, player.global_position.y, n.global_position.z))
+	for start in starts:
+		var from := start + Vector3(0, 1.6, 0)
+		for i in 16:
+			var a := TAU * i / 16.0
+			var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(sin(a), 0, cos(a)) * 12.0, 1, [player.get_rid()])
+			var hit := space.intersect_ray(q)
+			if hit.is_empty() or absf(hit.normal.y) > 0.3:
+				continue
+			var n: Vector3 = hit.normal
+			var along := n.cross(Vector3.UP)
+			player.global_position = Vector3(hit.position.x, start.y, hit.position.z) + n * 0.8
+			var arm := along * cos(0.2) - n * sin(0.2)  # the way the camera hangs back from the player
+			if player.has_method("face_yaw"):
+				player.face_yaw(atan2(arm.x, arm.z))
+			return Plane(n, hit.position)
 	return null
 
 ## main.gd calls this when the map can't be loaded or downloaded: the autotest and
@@ -279,10 +395,11 @@ func _continue_check() -> void:
 	_finish_continue_check()
 
 func _finish_continue_check() -> void:
+	if not _end_check_run("CONTINUE_CHECK"):
+		return
 	SaveGame.erase()
 	_continue_expect = {}
-	print("CONTINUE_CHECK %s: %d failure(s)" % ["FAILED" if _failures.size() > 0 else "PASSED", _failures.size()])
-	get_tree().quit(1 if _failures.size() > 0 else 0)
+	_quit_cleanly(1 if _failures.size() > 0 else 0)
 
 # ---------------------------------------------------------------- autotest
 
@@ -300,13 +417,16 @@ func _calm_down() -> void:
 		cop.queue_free()
 
 func _finish_autotest() -> void:
-	print("AUTOTEST %s: %d failure(s)" % ["FAILED" if _failures.size() > 0 else "PASSED", _failures.size()])
+	if not _end_check_run("AUTOTEST"):
+		return
 	if not switches.has("--screenshot"):
-		get_tree().quit(1 if _failures.size() > 0 else 0)
+		_quit_cleanly(1 if _failures.size() > 0 else 0)
 
 func _autotest() -> void:
 	var p := player
-	var log := func(msg): print("AUTOTEST ", msg, " | cash=", GameState.cash, " heat=", snappedf(GameState.heat, 0.1))
+	var log := func(msg):
+		_step = str(msg)
+		print("AUTOTEST ", msg, " | cash=", GameState.cash, " heat=", snappedf(GameState.heat, 0.1))
 	log.call("start")
 	var tcars := get_tree().get_nodes_in_group("traffic")
 	var t0 := tcars.map(func(c): return c.global_position)
@@ -568,7 +688,7 @@ func _autotest() -> void:
 	# Camera feel: next to a real facade, with the arm grazing it, the camera keeps
 	# clear of every wall.
 	var wall_plane = _stand_by_wall()
-	_check(wall_plane != null, "there is a facade within 12 m of the pizzeria")
+	_check(wall_plane != null, "there is a facade within 12 m of the player or a business")
 	if wall_plane != null:
 		await get_tree().create_timer(0.5).timeout
 		var cam := get_viewport().get_camera_3d()

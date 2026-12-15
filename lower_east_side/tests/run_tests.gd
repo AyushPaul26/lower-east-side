@@ -63,6 +63,12 @@ func _initialize() -> void:
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
 	print("TESTS %d passed, %d failed" % [_passed, _failed])
+	# Sounds the tests started (a break-in, a sale) would still hold their streams at
+	# exit, which the engine reports as leaks: stop them and let the audio thread let go.
+	for p in root.find_children("*", "AudioStreamPlayer", true, false):
+		p.stop()
+		p.queue_free()
+	await create_timer(0.1).timeout
 	quit(1 if _failed > 0 else 0)
 
 ## More test groups live in their own files, res://tests/test_*.gd, so new work
