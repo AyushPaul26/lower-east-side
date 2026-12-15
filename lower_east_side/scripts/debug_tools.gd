@@ -3,7 +3,7 @@ extends Node
 ##   --autotest           play through the loop headless and exit 1 on any failure
 ##   --continue-check     buy the bodega, save, restart the scene from the save and
 ##                        check the bodega comes back in the same place (exit 1 if not)
-##   --pose=edge|traffic|cards   stand somewhere useful for a screenshot
+##   --pose=edge|traffic|cards|wall   stand somewhere useful for a screenshot
 ##   --screenshot=out.png save a frame and quit
 ##   SIGNPROBE=<n> (env)  stand in front of shop sign n
 ## main.gd adds this node only when read_switches() finds something, and
@@ -101,6 +101,28 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 		if switches.has("--screenshot"):
 			get_viewport().get_texture().get_image().save_png(switches["--screenshot"])
 			get_tree().quit()
+	if switches.get("--pose") == "wall":
+		_stand_by_wall()
+
+## Stands the player 0.8 m from the nearest facade, with the camera arm grazing the
+## wall at a shallow angle, where a thin camera ray let the view clip into it.
+## Returns the wall's face as a plane, or null if no wall is within 12 m.
+func _stand_by_wall():
+	var space := player.get_world_3d().direct_space_state
+	var from := player.global_position + Vector3(0, 1.6, 0)
+	for i in 16:
+		var a := TAU * i / 16.0
+		var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(sin(a), 0, cos(a)) * 12.0, 1, [player.get_rid()])
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or absf(hit.normal.y) > 0.3:
+			continue
+		var n: Vector3 = hit.normal
+		var along := n.cross(Vector3.UP)
+		player.global_position = Vector3(hit.position.x, player.global_position.y, hit.position.z) + n * 0.8
+		var arm := along * cos(0.2) - n * sin(0.2)  # the way the camera hangs back from the player
+		player.face_yaw(atan2(arm.x, arm.z))
+		return Plane(n, hit.position)
+	return null
 
 ## main.gd calls this when the map can't be loaded or downloaded: the autotest and
 ## the continue check fail straight away, with the reason, rather than hang.
@@ -417,4 +439,23 @@ func _autotest() -> void:
 	GameState.elapsed = real_elapsed
 	await get_tree().process_frame
 	_check(is_equal_approx(sun.light_energy, day_sun) and GameState.heat_scale == 1.0, "back in daylight the light and heat are normal")
+	# Camera feel: next to a real facade, with the arm grazing it, the camera keeps
+	# clear of every wall.
+	var wall_plane = _stand_by_wall()
+	_check(wall_plane != null, "there is a facade within 12 m of the pizzeria")
+	if wall_plane != null:
+		await get_tree().create_timer(0.5).timeout
+		var cam := get_viewport().get_camera_3d()
+		var ball := SphereShape3D.new()
+		ball.radius = 0.2
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = ball
+		q.transform = Transform3D(Basis(), cam.global_position)
+		q.exclude = [p.get_rid()]
+		q.collision_mask = 1  # buildings and traffic, what the camera arm collides with
+		var touching := p.get_world_3d().direct_space_state.intersect_shape(q, 1)
+		var back := cam.global_position.distance_to(p.global_position + Vector3(0, 1.6, 0))
+		log.call("camera by a wall: %.2f m back, %.2f m off the facade" % [back, absf(wall_plane.distance_to(cam.global_position))])
+		# How far back it can go depends on what else stands behind the player, so only log that.
+		_check(touching.is_empty(), "by a wall, the camera keeps 0.2 m clear of every wall")
 	_finish_autotest()
