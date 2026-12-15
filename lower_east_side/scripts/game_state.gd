@@ -31,6 +31,7 @@ var package := {}
 var courier_wait := 0.0  # seconds before the courier has another package
 var deliveries := 0
 var wallets := 0  # wallets lifted (pickpocket.gd)
+var tags: Array[Vector2] = []  # where the crew's tags are up (graffiti.gd's spots), saved with the run
 var heat_scale := 1.0  # share of a crime's heat that counts; day_night.gd lowers it at night
 var run_seed := 0  # seeds placement, so a continued run puts things back where they were
 var _since_crime := 999.0
@@ -102,7 +103,22 @@ func to_save() -> Dictionary:
 	return {"cash": cash, "owned": owned.keys(), "goal_done": goal_done,
 		"elapsed": elapsed, "busts": busts, "seed": run_seed, "heat": heat,
 		"cars_hit": cars_hit, "goods_sold": goods_sold, "hands_won": hands_won, "hands_lost": hands_lost,
-		"package": package, "courier_wait": courier_wait, "deliveries": deliveries, "wallets": wallets}
+		"package": package, "courier_wait": courier_wait, "deliveries": deliveries, "wallets": wallets,
+		"tags": tags.map(func(p: Vector2): return [p.x, p.y])}
+
+## True if a tag is up at the spot p (within a metre, so a save's rounding still matches).
+func tagged_at(p: Vector2) -> bool:
+	return tags.any(func(q: Vector2): return q.distance_to(p) < 1.0)
+
+## Tag spots from a save ([[x, z], ...]); anything else in the list is skipped.
+static func saved_tags(list) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if typeof(list) != TYPE_ARRAY:
+		return out
+	for item in list:
+		if typeof(item) == TYPE_ARRAY and item.size() == 2 and typeof(item[0]) in [TYPE_INT, TYPE_FLOAT] and typeof(item[1]) in [TYPE_INT, TYPE_FLOAT]:
+			out.append(Vector2(float(item[0]), float(item[1])))
+	return out
 
 ## Restores a run from SaveGame.read(). Bad or missing fields keep their defaults.
 func load_save(d: Dictionary) -> void:
@@ -123,6 +139,7 @@ func load_save(d: Dictionary) -> void:
 	hands_lost = maxi(SaveGame.num(d, "hands_lost"), 0)
 	deliveries = maxi(SaveGame.num(d, "deliveries"), 0)
 	wallets = maxi(SaveGame.num(d, "wallets"), 0)
+	tags = saved_tags(d.get("tags"))
 	package = saved_package(d.get("package"))
 	var wait = d.get("courier_wait")
 	courier_wait = maxf(float(wait), 0.0) if typeof(wait) in [TYPE_INT, TYPE_FLOAT] else 0.0
@@ -163,6 +180,7 @@ func reset() -> void:
 	courier_wait = 0.0
 	deliveries = 0
 	wallets = 0
+	tags.clear()
 	_since_crime = 999.0
 	_bust_grace = 0.0
 	cash_changed.emit(cash)

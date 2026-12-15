@@ -3,7 +3,7 @@ extends Node
 ##   --autotest           play through the loop headless and exit 1 on any failure
 ##   --continue-check     buy the bodega, save, restart the scene from the save and
 ##                        check the bodega comes back in the same place (exit 1 if not)
-##   --pose=edge|traffic|cards|courier|package|wall|witness|street|lamp   stand somewhere useful for a screenshot
+##   --pose=edge|traffic|cards|courier|package|wall|witness|street|lamp|tag|tagged   stand somewhere useful for a screenshot
 ##   --screenshot=out.png save a frame and quit
 ##   --time=day|dusk|night  set the clock before the screenshot or benchmark
 ##   --bench              after warm-up, average frame time, GPU time and draw calls
@@ -280,6 +280,34 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 			get_tree().quit()
 	if switches.get("--pose") == "wall":
 		_stand_by_wall()
+	if switches.get("--pose") in ["tag", "tagged"]:
+		_pose_tag(switches["--pose"] == "tagged")
+
+## --pose=tag: in front of the tag spot nearest the start, spraying, caught partway
+## with the HUD's bar up. --pose=tagged: the same gate with the tag finished.
+func _pose_tag(done: bool) -> void:
+	var spots: Array = _placed.get("tags", [])
+	if spots.is_empty():
+		return
+	var spot: Node3D = spots[0]
+	for s in spots:
+		if s.global_position.distance_to(player.global_position) < spot.global_position.distance_to(player.global_position):
+			spot = s
+	var ts: Vector2 = spot.get_meta("to_street")
+	var out := Vector3(ts.x, 0, ts.y)
+	var side := Vector3(-ts.y, 0, ts.x)
+	player.global_position = spot.global_position + out * 1.6 + side * 1.4 + Vector3(0, 0.5, 0)
+	var look: Vector3 = spot.global_position - out * spot.STAND - player.global_position
+	player.face_yaw(atan2(-look.x, -look.z) + 0.3)
+	await get_tree().create_timer(0.3).timeout
+	if done:
+		spot.finish()
+	else:
+		spot.use(player)
+	await get_tree().create_timer(0.8 if done else spot.SPRAY_TIME * 0.55).timeout
+	if switches.has("--screenshot"):
+		get_viewport().get_texture().get_image().save_png(switches["--screenshot"])
+		get_tree().quit()
 
 ## Stands the player 0.8 m from the nearest facade, with the camera arm grazing the
 ## wall at a shallow angle, where a thin camera ray let the view clip into it.
@@ -357,10 +385,16 @@ func _continue_check() -> void:
 		var cr = _placed.get("courier")
 		if cr:
 			cr.use(player)  # a package run on the clock
+		var spots: Array = _placed.get("tags", [])
+		var tag_at = null
+		if not spots.is_empty():
+			spots[0].finish()  # a tag on a gate
+			tag_at = spots[0].spot_xz()
+		GameState.heat = 0.0  # the tag's heat, witness or not, goes; the 20 below stays under Wanted
 		GameState.add_heat(20.0)  # below Wanted, so no cops come for the restored run
 		get_parent().save_run()
 		_continue_expect = {"pos": biz.global_position, "register": 75, "cash": GameState.cash, "heat": GameState.heat,
-			"package": GameState.package.duplicate()}
+			"package": GameState.package.duplicate(), "tag": tag_at, "spots": spots.size()}
 		print("CONTINUE saved bodega at %s, cash %d" % [biz.global_position, GameState.cash])
 		_check(biz.owned and FileAccess.file_exists(SaveGame.path), "the run with an owned bodega was saved")
 		if not _failures.is_empty():
@@ -392,6 +426,17 @@ func _continue_check() -> void:
 			and now.left <= pkg.left + 0.01 and now.left > pkg.left - 10.0, "the package run is restored (%s, saved %s)" % [now, pkg])
 		_check(cr2.drop.visible and Vector2(cr2.drop.global_position.x, cr2.drop.global_position.z).is_equal_approx(Vector2(pkg.x, pkg.z)),
 			"the drop-off is back where it was")
+	var spots2: Array = _placed.get("tags", [])
+	_check(want.tag != null and spots2.size() == want.spots, "the tag spots come back (%d, saved %d)" % [spots2.size(), want.spots])
+	if want.tag != null:
+		var back = null
+		for s in spots2:
+			if s.spot_xz().distance_to(want.tag) < 0.01:
+				back = s
+		_check(back != null and back.tagged and back._mat.get_shader_parameter("progress") == 1.0 and not back.can.visible,
+			"the tag is still on its gate after the restart")
+		_check(GameState.tags.size() == 1 and spots2.filter(func(s): return s.tagged).size() == 1,
+			"only the tagged gate is tagged (%d tags)" % GameState.tags.size())
 	_finish_continue_check()
 
 func _finish_continue_check() -> void:
@@ -710,6 +755,7 @@ func _autotest() -> void:
 		_check(pp.prompt(p) == "", "the same walker can't be lifted again straight away")
 		pp.notice_chance = pp.NOTICE_CHANCE
 		_calm_down()
+	await _autotest_tags(log)
 	# Camera feel: next to a real facade, with the arm grazing it, the camera keeps
 	# clear of every wall.
 	var wall_plane = _stand_by_wall()
@@ -785,6 +831,82 @@ func _autotest() -> void:
 		GameState.elapsed = real_elapsed
 		await get_tree().process_frame
 	_finish_autotest()
+
+## Graffiti: the spots sit on bare sidewalk fronts; tagging one pays the crew's fee,
+## draws a little heat and leaves the decal; walking off stops it; with nothing more
+## pressing the arrow points to a gate; tagging every spot pays the bonus.
+func _autotest_tags(log: Callable) -> void:
+	var p := player
+	var spots: Array = _placed.get("tags", [])
+	_check(spots.size() >= 8 and spots.size() <= 12, "8 to 12 tag spots were placed (got %d)" % spots.size())
+	if spots.size() < 2:
+		return
+	var crowded := 0
+	for s in spots:
+		var xz := Vector2(s.global_position.x, s.global_position.z)
+		_check(_places.is_open(xz) and not _places.on_road(xz, 0.0), "the tag spot at %s is on open sidewalk" % xz)
+		for o in spots:
+			if o != s and o.global_position.distance_to(s.global_position) < s.SPACING - 0.01:
+				crowded += 1
+	_check(crowded == 0, "tag spots are at least %d m apart" % spots[0].SPACING)
+	_calm_down()
+	var spot = spots[0]
+	p.global_position = spot.global_position + Vector3(0, 0.5, 0)
+	await get_tree().create_timer(0.3).timeout
+	log.call("tag prompt: " + spot.prompt(p))
+	var cash_t := GameState.cash
+	var tags_t := GameState.tags.size()
+	spot.use(p)
+	await get_tree().create_timer(0.5).timeout
+	_check(spot.spraying() and hud.spray_bar.visible and hud.spray_bar.value > 0.0, "spraying a tag shows its progress in the HUD")
+	_check(GameState.cash == cash_t and not spot.tagged, "a tag pays nothing until it's finished")
+	await get_tree().create_timer(spot.SPRAY_TIME).timeout
+	log.call("tagged a gate for $%d" % spot.pay)
+	var witness_max: float = spot.Pedestrian.WITNESS_HEAT
+	_check(spot.tagged and GameState.tags.size() == tags_t + 1 and GameState.cash == cash_t + spot.pay
+		and spot.pay >= spot.PAY_MIN and spot.pay <= spot.PAY_MAX, "a finished tag pays the crew's $%d" % spot.pay)
+	var hs := GameState.heat_scale
+	_check(GameState.heat >= spot.HEAT * hs - 0.01 and GameState.heat <= (spot.HEAT + witness_max) * hs + 0.01,
+		"a tag draws a little heat (%.1f)" % GameState.heat)
+	_check(spot.gate.visible and spot._mat.get_shader_parameter("progress") == 1.0 and spot._mat.get_shader_parameter("chalk") == 0.0
+		and not spot.can.visible, "the tag stays on the gate, and the chalk and spray can are gone")
+	_check(spot.prompt(p) == "" and not hud.spray_bar.visible, "a tagged gate can't be tagged again, and the bar goes")
+	_calm_down()
+	# Walking off halfway stops the spraying, with no pay and no tag.
+	var other = spots[1]
+	p.global_position = other.global_position + Vector3(0, 0.5, 0)
+	await get_tree().create_timer(0.3).timeout
+	var cash_o := GameState.cash
+	other.use(p)
+	await get_tree().create_timer(0.6).timeout
+	p.global_position = other.global_position + Vector3(0, 0.5, 0) + Vector3(other.REACH + 3.0, 0, 0)
+	await get_tree().create_timer(0.3).timeout
+	_check(not other.spraying() and not other.tagged and GameState.cash == cash_o and not hud.spray_bar.visible,
+		"walking off stops a tag, unpaid")
+	# With nothing more pressing, the arrow points to the nearest gate left to tag.
+	for key in ["bodega", "laundromat", "pizzeria"]:
+		if _placed.has(key):
+			_placed[key].register = 0
+	p.carry("")
+	var cars = _placed.get("cars", [])
+	_placed["cars"] = []  # no car left to break into, for this check
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var wp := get_tree().get_first_node_in_group("waypoint")
+	_check(wp != null and wp.target == "tag", "with nothing more pressing, the waypoint points to a gate to tag (got '%s')" % (wp.target if wp else "none"))
+	_placed["cars"] = cars
+	# Every spot tagged pays the crew's bonus on top of the last fee.
+	var cash_all := GameState.cash
+	var fees := 0
+	for s in spots:
+		if not s.tagged:
+			fees += s.pay
+			s.finish()
+			_calm_down()
+	log.call("every spot tagged")
+	_check(GameState.tags.size() == spots.size() and GameState.cash == cash_all + fees + spots[0].BONUS,
+		"tagging every spot pays the fees and the $%d bonus" % spots[0].BONUS)
+	_calm_down()
 
 # ---------------------------------------------------------------- benchmark
 
