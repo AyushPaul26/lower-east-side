@@ -33,6 +33,7 @@ var _saving := false  # off for the autotest and screenshot poses, which need a 
 var _saved_businesses := {}  # "bodega"/"laundromat" -> state from the save, applied once placed
 var _saved_item := ""  # goods the player was carrying when the run was saved
 var _rng := RandomNumberGenerator.new()  # seeded by the run: spawn point and placement
+var _rain_switch := -1.0  # weather.gd's `forced`: below 0 follows the shower schedule
 
 const CarTarget := preload("res://scripts/car_target.gd")
 const Fence := preload("res://scripts/fence.gd")
@@ -47,6 +48,7 @@ const TrafficCar := preload("res://scripts/traffic_car.gd")
 const Pedestrian := preload("res://scripts/pedestrian.gd")
 const StreetLights := preload("res://scripts/street_lights.gd")
 const DayNight := preload("res://scripts/day_night.gd")
+const Weather := preload("res://scripts/weather.gd")
 const PEDESTRIANS := 12
 const CityBuilder := preload("res://scripts/city_builder.gd")
 const Placement := preload("res://scripts/placement.gd")
@@ -67,6 +69,11 @@ func _ready() -> void:
 	_fit_ui()
 	var switches := DebugTools.read_switches()
 	_saving = not (switches.has("--autotest") or switches.has("--pose") or switches.has("--screenshot"))
+	# --rain (or --rain=0.5) holds a shower; screenshot poses and benchmarks stay dry without it.
+	if switches.has("--rain"):
+		_rain_switch = 1.0 if switches["--rain"] is bool else clampf(float(switches["--rain"]), 0.0, 1.0)
+	elif switches.has("--screenshot") or switches.has("--pose") or switches.has("--bench"):
+		_rain_switch = 0.0
 	if switches.has("--continue-check"):
 		DebugTools.begin_continue_check()  # saves to a scratch file, never the player's
 	_start_run()
@@ -239,6 +246,10 @@ func build_city(text: String) -> void:
 		var day_night := DayNight.new()
 		day_night.setup($Sun, we.environment, buildings.mesh.surface_get_material(0))
 		add_child(day_night)
+		var weather := Weather.new()
+		weather.setup($Sun, we.environment, _builder.street_materials)
+		weather.forced = _rain_switch
+		add_child(weather)
 	_cops.places = _places
 	_place_player(_builder.spawn_candidates)
 
