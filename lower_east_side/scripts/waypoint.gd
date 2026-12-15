@@ -150,7 +150,8 @@ func _process(delta: float) -> void:
 	if target == "drop":
 		what = "DELIVER THE PACKAGE"
 	elif target == "tag":
-		what = "TAG A GATE"
+		var spots: Array = places.get("tags", [])
+		what = "TAG A GATE (%d LEFT)" % spots.filter(func(s): return is_instance_valid(s) and not s.tagged).size()
 	elif target == "fence":
 		what = "SELL AT THE FENCE"
 		if node.has_method("wanted") and player.carrying == node.wanted():

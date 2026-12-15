@@ -105,6 +105,18 @@ static func turn_side(heading: Vector2, next: Vector2) -> int:
 static func blink_on(t: float) -> bool:
 	return fmod(t, BLINK) < BLINK * 0.55
 
+## True if p (on the map) is on the roadway of one of streets ([{pts, w}]), not on a
+## sidewalk. Straight ahead of a car's lane can be the far sidewalk of a T-junction,
+## or the sidewalk itself on a narrow street; a player standing there isn't in the way.
+static func on_roadway(p: Vector2, streets: Array) -> bool:
+	for st in streets:
+		var pts: PackedVector2Array = st.pts
+		var hw: float = st.w * 0.5
+		for i in pts.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1]).distance_to(p) <= hw:
+				return true
+	return false
+
 ## One step of a car's horn. `s` holds its state between calls (start with {}),
 ## `blocker` is BLOCK_NONE, BLOCK_PLAYER or BLOCK_TRAFFIC, `roll` a random 0..1 for the
 ## rare honk at a jam. Returns HONK_NONE, HONK_DOUBLE or HONK_LONG.
@@ -358,7 +370,10 @@ func _blocker() -> int:
 		var side := (to - fwd * ahead).length()
 		return ahead > 0.5 and ahead < LOOKAHEAD and side < 2.2
 	if player and check.call(player.global_position):
-		return BLOCK_PLAYER
+		# Only a player out on the road holds the car up; the sidewalk is theirs.
+		var streets := network if not network.is_empty() else [{"pts": path, "w": half_width * 2.0}]
+		if on_roadway(Vector2(player.global_position.x, player.global_position.z), streets):
+			return BLOCK_PLAYER
 	for c in get_tree().get_nodes_in_group("traffic"):
 		if c != self and check.call(c.global_position):
 			return BLOCK_TRAFFIC

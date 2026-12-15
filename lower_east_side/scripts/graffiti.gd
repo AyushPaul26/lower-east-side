@@ -67,6 +67,9 @@ var gate: MeshInstance3D
 var can: Node3D  # the spray can marking an untagged spot
 var _mat: ShaderMaterial
 var _sprayer: Node3D  # the player, while spraying
+var _hiss_player: AudioStreamPlayer3D  # made the first time this spot is sprayed
+static var _hiss: AudioStreamWAV
+const HISS_RATE := 22050
 
 ## The crew's fee for a spot on a street this many metres wide, in steps of $5.
 static func pay_for(width: float) -> int:
@@ -236,6 +239,62 @@ static func _cylinder(parent: Node3D, radius: float, height: float, y: float, co
 	m.position.y = y
 	parent.add_child(m)
 
+## The spray can's hiss, a second of bright noise that loops while you spray, with a
+## slow flutter like a can being shaken across the gate. Made once, in code.
+static func hiss_stream() -> AudioStreamWAV:
+	if _hiss == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		var n := HISS_RATE  # one second
+		var data := PackedByteArray()
+		data.resize(n * 2)
+		var prev := 0.0
+		for i in n:
+			var white := rng.randf_range(-1.0, 1.0)
+			var bright := white - prev * 0.85  # tilt towards the highs: a hiss, not a rumble
+			prev = white
+			# A whole number of flutters a second, so the loop has no seam.
+			var flutter := 0.75 + 0.25 * sin(TAU * 6.0 * float(i) / n)
+			data.encode_s16(i * 2, int(clampf(bright * 0.3 * flutter, -1.0, 1.0) * 32000.0))
+		_hiss = AudioStreamWAV.new()
+		_hiss.format = AudioStreamWAV.FORMAT_16_BITS
+		_hiss.mix_rate = HISS_RATE
+		_hiss.stereo = false
+		_hiss.data = data
+		_hiss.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		_hiss.loop_begin = 0
+		_hiss.loop_end = n
+	return _hiss
+
+## Starts or stops the hiss. Headless runs (tests, the autotest) have nothing to hear.
+func _hiss_on(on: bool) -> void:
+	if not on:
+		if _hiss_player:
+			_hiss_player.stop()
+		return
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return
+	if _hiss_player == null:
+		_hiss_player = AudioStreamPlayer3D.new()
+		_hiss_player.stream = hiss_stream()
+		_hiss_player.unit_size = 4.0
+		_hiss_player.max_distance = 30.0
+		_hiss_player.volume_db = -10.0
+		_hiss_player.position = Vector3(-GATE_SHIFT, 1.3, -STAND + 0.3)
+		add_child(_hiss_player)
+	_hiss_player.play()
+
+## How the crew's spots stand: Vector2i(tagged, total), from the tag spots in tree.
+static func tally(tree: SceneTree) -> Vector2i:
+	if tree == null:
+		return Vector2i.ZERO
+	var spots := tree.get_nodes_in_group("tag_spots")
+	return Vector2i(spots.filter(func(s): return s.tagged).size(), spots.size())
+
+## Words for the gates still to tag: "7 gates left", "1 gate left".
+static func left_text(left: int) -> String:
+	return "%d gate%s left" % [left, "" if left == 1 else "s"]
+
 ## Where the spot is, as GameState.tags keeps it.
 func spot_xz() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
@@ -273,6 +332,7 @@ func use(player) -> void:
 	_sprayer = player
 	progress = 0.0
 	Art.play(get_tree(), "click")
+	_hiss_on(true)
 	_show()
 
 ## Finishes the tag: the decal stays, the crew pays, and heat goes up.
@@ -282,6 +342,7 @@ func finish() -> void:
 	tagged = true
 	progress = -1.0
 	_sprayer = null
+	_hiss_on(false)
 	_set_bar(-1.0)
 	_show()
 	GameState.tags.append(spot_xz())
@@ -289,9 +350,11 @@ func finish() -> void:
 	var seen := Pedestrian.react_to_crime(get_tree(), global_position, Pedestrian.WITNESS_DIST) > 0
 	if seen:
 		GameState.add_heat(Pedestrian.WITNESS_HEAT)
-	GameState.add_cash(pay, "Tagged for the %s crew.%s" % [CREW, " Someone saw you!" if seen else ""])
-	var spots := get_tree().get_nodes_in_group("tag_spots")
-	if spots.all(func(s): return s.tagged):
+	var n := tally(get_tree())
+	var left := n.y - n.x
+	var more := " %s." % left_text(left) if left > 0 else ""
+	GameState.add_cash(pay, "Tagged for the %s crew.%s%s" % [CREW, " Someone saw you!" if seen else "", more])
+	if left == 0:
 		GameState.add_cash(BONUS, "The %s name is up on every spot. Crew bonus!" % CREW)
 
 func _on_busted(_lost: int) -> void:
@@ -301,6 +364,7 @@ func _on_busted(_lost: int) -> void:
 func _stop(why: String) -> void:
 	progress = -1.0
 	_sprayer = null
+	_hiss_on(false)
 	_set_bar(-1.0)
 	_show()
 	GameState.toast.emit(why)
