@@ -1,20 +1,36 @@
 extends Node
 ## Keeps the number of cops on foot in line with the heat level: once a second it
-## sends extra cops away (farthest first) or brings one in near the player.
+## sends extra cops away (farthest first) or brings one in near the player. It also
+## runs the one patrol car (patrol_car.gd): puts it on the streets once traffic is
+## driving, brings it back near the player if it wanders off, and while you're
+## Wanted or Hunted has it pull over and let the next cop out at the curb, instead
+## of the cop walking in from the ring.
 
 const Cop := preload("res://scripts/cop.gd")
+const PatrolCar := preload("res://scripts/patrol_car.gd")
+const PATROL_FAR := 170.0  # metres: further than this the patrol car is brought back
+const PATROL_NEAR := 50.0  # it comes back on a street between these two distances,
+const PATROL_RING := 130.0  # out of sight if it can
 
 var player: CharacterBody3D
 var city: Node3D  # cops are added here
 var places  # placement.gd, set once the city is built
 var verbose := false  # print each spawn (the autotest reads it)
+var patrol: Node3D  # patrol_car.gd, once the streets are known
 
 var _t := 0.0
+var _pose := ""  # --pose=patrol / patrol_lights: park the patrol car in view for a screenshot
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--pose="):
+			_pose = a.trim_prefix("--pose=")
 
 func _physics_process(delta: float) -> void:
 	_t += delta
 	if _t > 1.0:
 		_t = 0.0
+		_keep_patrol()
 		_process_cops()
 
 func _process_cops() -> void:
@@ -25,17 +41,129 @@ func _process_cops() -> void:
 		for i in cops.size() - want:
 			cops[i].queue_free()
 	elif cops.size() < want and places != null and not places.street_samples.is_empty():
-		var samples: Array = places.street_samples
 		var pp := Vector2(player.global_position.x, player.global_position.z)
-		var spot = _cop_spot_in(pp, player.global_position, samples)
+		if _has_patrol() and patrol.dropping():
+			return  # the last cop is still getting out; the next one comes after
+		var drop = _drop_spot(pp)
+		if drop != null:
+			patrol.pull_over()
+			_spawn_cop(drop, pp, "A patrol car pulls up. A cop gets out.")
+			return
+		var spot = _cop_spot_in(pp, player.global_position, places.street_samples)
 		if spot != null:
-			var cop := Cop.new()
-			cop.target = player
-			city.add_child(cop)
-			cop.global_position = Vector3(spot.x, 1.0, spot.y)
-			GameState.toast.emit("Police on the block.")
-			if verbose:
-				print("cop spawn dist=%.1f" % spot.distance_to(pp))
+			_spawn_cop(spot, pp, "Police on the block.")
+
+func _spawn_cop(spot: Vector2, pp: Vector2, toast: String) -> void:
+	var cop := Cop.new()
+	cop.target = player
+	city.add_child(cop)
+	cop.global_position = Vector3(spot.x, 1.0, spot.y)
+	GameState.toast.emit(toast)
+	if verbose:
+		print("cop spawn dist=%.1f%s" % [spot.distance_to(pp), " (patrol car)" if toast.begins_with("A patrol") else ""])
+
+func _has_patrol() -> bool:
+	return patrol != null and is_instance_valid(patrol) and patrol.is_inside_tree()
+
+## The curb beside the patrol car, if it can let a cop out there now: not too near the
+## player nor too far, and the sidewalk there open.
+func _drop_spot(pp: Vector2) -> Variant:
+	if not _has_patrol() or patrol.dropping() or patrol.path.size() < 2:
+		return null
+	var here := Vector2(patrol.global_position.x, patrol.global_position.z)
+	if not PatrolCar.drop_ok(here.distance_to(pp)):
+		return null
+	var spot: Vector2 = patrol.curb_spot()
+	return spot if _is_open(spot) else null
+
+## Puts the patrol car on the streets once there is traffic to take the street
+## network from, and brings it back if it has wandered far from the player.
+func _keep_patrol() -> void:
+	if places == null or player == null or city == null:
+		return
+	if not _has_patrol():
+		var src: Node = null
+		for c in get_tree().get_nodes_in_group("traffic"):
+			if not c.is_in_group("patrol") and not c.network.is_empty():
+				src = c
+				break
+		if src == null:
+			return
+		patrol = PatrolCar.new()
+		patrol.player = player
+		patrol.bounds = src.bounds
+		patrol.network = src.network
+		city.add_child(patrol)
+		if _pose.begins_with("patrol"):
+			_park_in_view()
+		elif not _place_patrol():
+			patrol.queue_free()
+			patrol = null
+		return
+	if patrol.hold or patrol.dropping():
+		return
+	if patrol.global_position.distance_to(player.global_position) > PATROL_FAR:
+		_place_patrol()
+
+## Starts the patrol car on a street segment PATROL_NEAR-PATROL_RING m from the
+## player, out of their sight if one of a few tries is; else anywhere in the city.
+func _place_patrol() -> bool:
+	var pp := Vector2(player.global_position.x, player.global_position.z)
+	var ring := []
+	var any := []
+	for st in patrol.network:
+		var pts: PackedVector2Array = st.pts
+		for k in pts.size() - 1:
+			var mid := (pts[k] + pts[k + 1]) * 0.5
+			if patrol.bounds.has_area() and not patrol.bounds.has_point(mid):
+				continue
+			var d := mid.distance_to(pp)
+			if d > PATROL_NEAR and d < PATROL_RING:
+				ring.append([st, k, mid])
+			elif d > PATROL_NEAR:
+				any.append([st, k, mid])
+	var pick = null
+	for i in mini(8, ring.size()):
+		var c: Array = ring[randi() % ring.size()]
+		pick = c
+		if not _can_see(c[2], player.global_position):
+			break
+	if pick == null and not any.is_empty():
+		pick = any[randi() % any.size()]
+	if pick == null:
+		return false
+	patrol.start(pick[0].pts, pick[0].w * 0.5, pick[1], 1 if randf() < 0.5 else -1)
+	return true
+
+## The screenshot poses: the patrol car stands on the street nearest the player,
+## 12 m along it, and the camera looks at it; patrol_lights has its lights going.
+func _park_in_view() -> void:
+	var pp := Vector2(player.global_position.x, player.global_position.z)
+	var best := []
+	var best_d := INF
+	for st in patrol.network:
+		var pts: PackedVector2Array = st.pts
+		for k in pts.size() - 1:
+			var q := Geometry2D.get_closest_point_to_segment(pp, pts[k], pts[k + 1])
+			if q.distance_to(pp) < best_d and pts[k].distance_to(pts[k + 1]) > 20.0:
+				best_d = q.distance_to(pp)
+				best = [st, k, pts[k].distance_to(q)]
+	if best.is_empty():
+		return
+	patrol.start(best[0].pts, best[0].w * 0.5, best[1], 1)
+	var seg_len: float = best[0].pts[best[1]].distance_to(best[0].pts[best[1] + 1])
+	patrol._t = clampf(best[2] + 12.0, 0.0, seg_len - 0.5)
+	patrol._speed = 0.0
+	patrol.hold = true
+	patrol.show_lights = _pose == "patrol_lights"
+	patrol._apply()
+	var fwd: Vector2 = (best[0].pts[best[1] + 1] - best[0].pts[best[1]]).normalized()
+	patrol.rotation.y = atan2(fwd.x, fwd.y)
+	# The player at the curb ahead of the car, looking back at it.
+	var stand: Vector2 = patrol.curb_spot() - Vector2(-fwd.y, fwd.x) * 0.5 + fwd * 9.0
+	player.global_position = Vector3(stand.x, 0.6, stand.y)
+	var look: Vector3 = patrol.global_position - player.global_position
+	player.face_yaw(atan2(-look.x, -look.z))
 
 func _cop_spot_in(pp: Vector2, player_pos: Vector3, samples: Array) -> Variant:
 	# Filter by distance once instead of guessing random samples: only a few
