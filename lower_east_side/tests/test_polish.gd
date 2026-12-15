@@ -8,7 +8,56 @@ static func run(t: SceneTree) -> void:
 	_debug_runs_keep_focus(t)
 	_courier_walk(t)
 	await _smooth_camera(t)
+	_lamp_lights_fade(t)
 	t._finished.append(GROUP)
+
+static func _lamp_lights_fade(t: SceneTree) -> void:
+	# The real lights at the lamps nearest the player fade between lamps, never jump.
+	var SL = load("res://scripts/street_lights.gd")
+	var a := Vector3(0, 5, 0)
+	var b := Vector3(20, 5, 0)
+	var c := Vector3(40, 5, 0)
+	t._check(SL.reassign([a, b, null], [1.0, 1.0, 0.0], [a, c]) == [a, b, c],
+		"a light at a lamp no longer wanted stays while it fades; a free light takes the new lamp")
+	t._check(SL.reassign([a, b], [1.0, 0.0], [a, c]) == [a, c], "once faded out, the light moves to the new lamp")
+	t._check(SL.reassign([b, a], [1.0, 1.0], [a, b]) == [b, a], "lights already at wanted lamps don't swap")
+
+	var was: float = SL.lit
+	SL.glow(1.0)
+	var lamps: Node3D = SL.new()
+	t.root.add_child(lamps)
+	var spots := []
+	for i in 30:
+		spots.append({"p": Vector2(i * 15.0, 0), "to_road": Vector2(0, 1)})
+	var who := Node3D.new()
+	t.root.add_child(who)
+	lamps.player = who
+	lamps.build(spots)
+	var jumped_lit := 0
+	var full_at_once := 0
+	for step in 120:  # walk 6 m a step at 10 steps a second: the nearest lamps keep changing
+		who.global_position = Vector3(step * 3.0, 0, 0)
+		var before := []
+		for l in lamps._lights:
+			before.append([l.global_position, l.light_energy if l.visible else 0.0])
+		lamps._retarget = 0.0
+		lamps._update(false, 0.1)
+		for i in lamps._lights.size():
+			var l: OmniLight3D = lamps._lights[i]
+			if l.visible and l.global_position != before[i][0]:
+				if before[i][1] > 0.001:
+					jumped_lit += 1
+				if l.light_energy > SL.LIGHT_ENERGY * 0.5:
+					full_at_once += 1
+	t._check(jumped_lit == 0, "no real lamp light moves while it is still lit (%d did)" % jumped_lit)
+	t._check(full_at_once == 0, "a light at a new lamp fades in, not on at once (%d popped)" % full_at_once)
+	for i in 10:
+		lamps._update(false, 0.1)
+	var lit_now: Array = lamps._lights.filter(func(l): return l.visible and l.light_energy > SL.LIGHT_ENERGY * 0.99)
+	t._check(lit_now.size() == SL.REAL_LIGHTS, "standing still, the %d nearest lamps come up to full (%d)" % [SL.REAL_LIGHTS, lit_now.size()])
+	lamps.free()
+	who.free()
+	SL.glow(was)
 
 static func _smooth_camera(t: SceneTree) -> void:
 	# The body moves in physics steps; the drawn body and the camera go between them.
