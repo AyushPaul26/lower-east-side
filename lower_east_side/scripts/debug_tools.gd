@@ -3,7 +3,7 @@ extends Node
 ##   --autotest           play through the loop headless and exit 1 on any failure
 ##   --continue-check     buy the bodega, save, restart the scene from the save and
 ##                        check the bodega comes back in the same place (exit 1 if not)
-##   --pose=edge|traffic|cards|courier|package|wall   stand somewhere useful for a screenshot
+##   --pose=edge|traffic|cards|courier|package|wall|witness   stand somewhere useful for a screenshot
 ##   --screenshot=out.png save a frame and quit
 ##   SIGNPROBE=<n> (env)  stand in front of shop sign n
 ## main.gd adds this node only when read_switches() finds something, and
@@ -97,6 +97,29 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 		if switches.get("--pose") == "package":
 			await get_tree().create_timer(0.3).timeout
 			placed.courier.use(player)
+	if switches.get("--pose") == "witness" and not placed.cars.is_empty():
+		# Debug view: park a car beside the nearest walker, break in, and catch them running off.
+		var w: Node3D = null
+		for ped in get_tree().get_nodes_in_group("pedestrians"):
+			if w == null or ped.global_position.distance_to(player.global_position) < w.global_position.distance_to(player.global_position):
+				w = ped
+		if w:
+			var fwd: Vector2 = (w.path[w._seg + 1] - w.path[w._seg]).normalized()
+			var to_road: Vector3 = Vector3(fwd.y, 0, -fwd.x) * w.side  # back across the curb
+			var along := Vector3(fwd.x, 0, fwd.y)
+			var car = placed.cars[0]
+			car.alarm = false
+			car.global_position = w.global_position + to_road * 3.2 + along * 2.0
+			car.rotation.y = atan2(fwd.x, fwd.y)
+			player.global_position = car.global_position + to_road * 2.0 - along * 1.0 + Vector3(0, 0.5, 0)
+			var look := w.global_position - player.global_position
+			player.face_yaw(atan2(-look.x, -look.z) + 0.35)
+			await get_tree().create_timer(0.6).timeout
+			car.use(player)
+			await get_tree().create_timer(0.9).timeout
+			if switches.has("--screenshot"):
+				get_viewport().get_texture().get_image().save_png(switches["--screenshot"])
+				get_tree().quit()
 	if switches.get("--pose") == "cards" and placed.has("cards"):
 		GameState.add_cash(410)
 		GameState.add_heat(30)
@@ -525,4 +548,38 @@ func _autotest() -> void:
 		log.call("camera by a wall: %.2f m back, %.2f m off the facade" % [back, absf(wall_plane.distance_to(cam.global_position))])
 		# How far back it can go depends on what else stands behind the player, so only log that.
 		_check(touching.is_empty(), "by a wall, the camera keeps 0.2 m clear of every wall")
+	# Witnesses: a break-in beside a walker sends them running, off the buildings, and adds a little heat.
+	var walker: Node3D = null
+	for ped in get_tree().get_nodes_in_group("pedestrians"):
+		if walker == null or ped.global_position.distance_to(p.global_position) < walker.global_position.distance_to(p.global_position):
+			walker = ped
+	var wcar = _placed.cars[0]
+	if walker and wcar:
+		_calm_down()
+		p.carry("")
+		wcar.alarm = false
+		wcar.looted = false
+		wcar.global_position = walker.global_position + Vector3(3, 0, 0)
+		p.global_position = wcar.global_position + Vector3(0, 0.5, 0)
+		var w0 := walker.global_position
+		wcar.use(p)
+		log.call("break-in beside a walker")
+		_check(walker.fleeing() and is_equal_approx(GameState.heat, wcar.HEAT + walker.WITNESS_HEAT),
+			"a walker who sees a break-in runs and adds %d heat (heat %.1f)" % [walker.WITNESS_HEAT, GameState.heat])
+		var off_street := []
+		var ran := 0.0  # along the sidewalk, so turning back at a wall still counts
+		for i in 10:
+			await get_tree().create_timer(0.1).timeout
+			ran += walker.global_position.distance_to(w0)
+			w0 = walker.global_position
+			for ped in get_tree().get_nodes_in_group("pedestrians"):
+				if not _places.is_open(Vector2(ped.global_position.x, ped.global_position.z)):
+					off_street.append(ped.global_position)
+		log.call("the witness ran %.1f m in 1 s" % ran)
+		_check(ran > 1.5 * walker.SPEED, "the witness runs off faster than a stroll")
+		_check(off_street.is_empty(), "nobody runs into a building %s" % str(off_street))
+		await get_tree().create_timer(walker.FLEE_TIME).timeout
+		_check(not walker.fleeing(), "the witness goes back to strolling")
+		p.carry("")
+		_calm_down()
 	_finish_autotest()

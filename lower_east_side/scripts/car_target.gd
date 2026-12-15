@@ -2,6 +2,7 @@ extends Interactable
 ## A parked car you can break into. Gives one item to carry to the fence.
 
 const Controls := preload("res://scripts/controls.gd")
+const Pedestrian := preload("res://scripts/pedestrian.gd")
 const LOOT := ["car stereo", "laptop bag", "GPS unit", "sunglasses case", "phone"]
 const RESPAWN := 75.0
 const HEAT := 14.0
@@ -81,13 +82,19 @@ func use(player) -> void:
 	player.carry(item)
 	GameState.cars_hit += 1
 	_light.visible = false
+	# People nearby run off; anyone who saw it close up is a witness. One small
+	# bump however many saw it, and add_heat scales it down at night like the rest.
+	var seen := Pedestrian.react_to_crime(get_tree(), global_position) > 0
+	var told := " Someone saw you!" if seen else ""
 	if alarm:
 		Art.play(get_tree(), "alert")
 		GameState.add_heat(ALARM_HEAT)
-		GameState.toast.emit("The alarm is going off! Grabbed a %s. Get it to the fence." % item)
+		GameState.toast.emit("The alarm is going off! Grabbed a %s. Get it to the fence.%s" % [item, told])
 	else:
 		GameState.add_heat(HEAT)
-		GameState.toast.emit("Grabbed a %s. Take it to the fence." % item)
+		GameState.toast.emit("Grabbed a %s. Take it to the fence.%s" % [item, told])
+	if seen:
+		GameState.add_heat(Pedestrian.WITNESS_HEAT)
 
 func _process(delta: float) -> void:
 	if looted:

@@ -84,6 +84,8 @@ Every crime raises your **heat**. It starts to cool 6 seconds after your last on
 
 If a cop catches you while you're Wanted or worse, you're **busted**: they take half your cash and your heat resets.
 
+People on the sidewalk run from trouble: a break-in within 12 m, or you with the cops on your tail. If someone was within 8 m of a break-in, they are a **witness** and add +5 heat (less at night), once per car however many saw it.
+
 <a id="quick-start"></a>
 
 ## Quick start
@@ -128,7 +130,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`placement.gd`](lower_east_side/scripts/placement.gd) | Finds curbside and parking spots |
 | [`road_grid.gd`](lower_east_side/scripts/road_grid.gd) | Fast "is this on a street?" lookups |
 | [`signs.gd`](lower_east_side/scripts/signs.gd) | Street-corner and shop signs |
-| [`pedestrian.gd`](lower_east_side/scripts/pedestrian.gd) | People strolling the sidewalks, who follow you around the city |
+| [`pedestrian.gd`](lower_east_side/scripts/pedestrian.gd) | People strolling the sidewalks, who follow you around the city and run from crime |
 | [`day_night.gd`](lower_east_side/scripts/day_night.gd) | The 8-minute day: dusk, night with lit windows, dawn |
 | [`cop_director.gd`](lower_east_side/scripts/cop_director.gd) | Sends cops in, or away, as your heat changes |
 | [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts, run counts and the goal |
@@ -153,7 +155,7 @@ To play a different part of the city, change `BBOX` at the top of `city_builder.
 These commands run without a window and exit with code 1 if anything fails. CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1.
 
 ```sh
-# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs, witnesses
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
 # Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal, a package run) and checks every step
