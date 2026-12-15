@@ -106,6 +106,8 @@ The map ships with the repo, so the game runs offline. If `data/les.json` is mis
 
 The keyboard keys can be changed in the pause menu under Keys: select an action, then press the new key.
 
+You get up to speed and stop over a fraction of a second rather than instantly, and steer only a little in mid-jump. The right stick turns slowly near the middle, for aiming, and at full speed at the rim. The camera keeps clear of walls and passing cars: it pulls in at once when something gets in the way and eases back out afterwards.
+
 The run saves every 30 seconds and when you quit, and picks up where you left off next time, down to the goods in your hands and your heat. Esc > New run starts over. The game also pauses when its window loses focus.
 
 <a id="how-it-works"></a>

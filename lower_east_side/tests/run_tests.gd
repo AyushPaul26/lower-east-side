@@ -9,7 +9,7 @@ const RoadGrid := preload("res://scripts/road_grid.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 
-const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night", "courier"]
+const GROUPS := ["cash", "goal", "bust", "heat", "map_data", "card_timing", "road_grid", "glitches", "gamepad", "cop_spot", "settings", "pause", "save", "waypoint", "results", "card_assist", "controls", "ui_scale", "hud_fit", "info", "city_builder", "traffic", "map_failed", "register_full", "run_counts", "keys", "dice", "business", "card_table", "car_fence", "cop_count", "pizzeria", "car_alarm", "lay_low", "fence_wanted", "pedestrians", "day_night", "courier", "movement_feel"]
 
 var _failed := 0
 var _passed := 0
@@ -55,6 +55,7 @@ func _initialize() -> void:
 	_test_pedestrians()
 	_test_day_night()
 	await _test_courier()
+	await _test_movement_feel()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
@@ -1649,3 +1650,67 @@ func _test_courier() -> void:
 	courier.free()
 	player.free()
 	_finished.append("courier")
+
+func _test_movement_feel() -> void:
+	# The player speeds up and slows down over a moment instead of snapping, the same
+	# top speeds as before (cops and the chase are balanced around them).
+	var P = load("res://scripts/player.gd")
+	var dt := 1.0 / 60.0
+	var p = P.new()
+	_check(p.walk_speed == 4.5 and p.sprint_speed == 8.0, "walk and sprint speeds are unchanged")
+	var v := Vector2.ZERO
+	var walk := Vector2(0, -p.walk_speed)
+	v = P.approach_velocity(v, walk, p.ground_accel, p.ground_decel, dt)
+	_check(v.length() > 0.0 and v.length() < p.walk_speed * 0.5, "the first frame of walking is not yet full speed (%.2f)" % v.length())
+	for i in 15:
+		v = P.approach_velocity(v, walk, p.ground_accel, p.ground_decel, dt)
+	_check(v.is_equal_approx(walk), "full walking speed within a quarter second")
+	v = Vector2(0, p.sprint_speed)
+	v = P.approach_velocity(v, Vector2.ZERO, p.ground_accel, p.ground_decel, dt)
+	_check(v.length() > p.sprint_speed * 0.8, "letting go of a sprint doesn't stop dead (%.2f)" % v.length())
+	for i in 30:
+		v = P.approach_velocity(v, Vector2.ZERO, p.ground_accel, p.ground_decel, dt)
+	_check(v == Vector2.ZERO, "a sprint comes to a stop within half a second")
+	p.free()
+	# The right stick: nothing inside the dead zone, no jump at its edge, fine aim at
+	# half deflection, full turning speed at the rim.
+	_check(P.stick_look(Vector2(0.1, 0.05)) == Vector2.ZERO, "a resting stick doesn't turn the camera")
+	_check(P.stick_look(Vector2(0.17, 0)).length() < 0.01, "the look starts from nothing just past the dead zone")
+	var half: Vector2 = P.stick_look(Vector2(0.5, 0))
+	_check(half.x > 0.0 and half.x < 0.3, "half a push turns slowly, for aiming (%.2f)" % half.x)
+	_check(is_equal_approx(P.stick_look(Vector2(0, -1)).y, -1.0), "a full push turns at full speed")
+	# The camera pulls in at once when something blocks it, and eases back out.
+	_check(P.arm_distance(4.5, 1.0, dt) == 1.0, "the camera pulls in at once")
+	var out: float = P.arm_distance(1.0, 4.5, dt)
+	_check(out > 1.0 and out < 1.5, "the camera eases back out (%.2f after one frame)" % out)
+	# A wall beside the camera's arm, at a shallow angle: the camera keeps clear of it.
+	var wall := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1, 6, 30)
+	cs.shape = box
+	wall.add_child(cs)
+	wall.position = Vector3(-1.3, 3, 0)  # its face is the plane x = -0.8
+	var floor_cs := CollisionShape3D.new()
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(30, 1, 30)
+	floor_cs.shape = slab
+	floor_cs.position = Vector3(1.3, -3.5, 0)  # the floor's top is the plane y = 0
+	wall.add_child(floor_cs)
+	root.add_child(wall)
+	var player = P.new()
+	root.add_child(player)
+	player.global_position = Vector3(0, 0.05, 0)
+	var arm := Vector3(-sin(0.2), 0, cos(0.2))  # the way the camera hangs back
+	player.face_yaw(atan2(arm.x, arm.z))
+	for i in 40:
+		await physics_frame
+	await process_frame
+	var cam: Camera3D = root.get_viewport().get_camera_3d()
+	var gap: float = cam.global_position.x - (-0.8)
+	_check(gap >= 0.2, "the camera keeps at least 0.2 m off a wall at a shallow angle (%.2f m)" % gap)
+	_check(cam.global_position.distance_to(player.global_position) > 1.5, "the camera still hangs back from the player")
+	player.free()
+	wall.free()
+	await process_frame
+	_finished.append("movement_feel")

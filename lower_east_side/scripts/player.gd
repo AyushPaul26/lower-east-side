@@ -1,14 +1,22 @@
 extends CharacterBody3D
 ## Third-person grey-box player: WASD to move, Shift to sprint, Space to jump,
 ## mouse to look. Esc pauses (pause_menu.gd); mouse sensitivity and invert Y
-## come from settings.gd.
+## come from settings.gd. The player speeds up and slows down over a moment, and the
+## camera keeps a little room off walls and cars, pulling in at once and easing back out.
 
 @export var walk_speed := 4.5
 @export var sprint_speed := 8.0
 @export var jump_velocity := 5.0
 @export var stick_sensitivity := 2.6  # radians per second at full right-stick deflection
+@export var ground_accel := 40.0  # m/s per second: full walking speed in about 0.1 s, a sprint in 0.2 s
+@export var ground_decel := 30.0  # a sprint stops in about a quarter of a second
+@export var air_accel := 8.0  # a jump can be steered a little, but not turned around
 
 const STICK_DEADZONE := 0.15
+const LOOK_CURVE := 2.0  # right-stick push is raised to this power: fine aim near the middle
+const ARM_LENGTH := 4.5
+const CAMERA_RADIUS := 0.25  # the camera keeps this far off walls and cars
+const ARM_RETURN := 5.0  # how fast the camera eases back out once the way is clear, per second
 const Settings := preload("res://scripts/settings.gd")
 
 ## Adds controller bindings to the keyboard actions in the input map: left stick to move,
@@ -39,7 +47,10 @@ static func _add_event(action: String, ev: InputEvent) -> void:
 
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _pivot: Node3D
-var _arm: SpringArm3D
+var _arm: SpringArm3D  # finds how far back the camera can go; the camera itself is placed in _process
+var _cam: Camera3D
+var _cam_dist := ARM_LENGTH
+var _arm_ready := false  # the arm measures in the physics step, so wait for its first one
 var _body: MeshInstance3D
 var _carry_mesh: MeshInstance3D
 var _model: Node3D
@@ -78,16 +89,21 @@ func _ready() -> void:
 	_pivot.position.y = 1.6
 	add_child(_pivot)
 	_arm = SpringArm3D.new()
-	_arm.spring_length = 4.5
-	_arm.margin = 0.3
+	_arm.spring_length = ARM_LENGTH
+	# A ball, not a thin ray: a ray grazing a wall let the camera end up inside it.
+	var probe := SphereShape3D.new()
+	probe.radius = CAMERA_RADIUS
+	_arm.shape = probe
+	_arm.margin = 0.05
 	_arm.rotation.x = -0.25
 	_arm.add_excluded_object(get_rid())
 	_pivot.add_child(_arm)
-	var cam := Camera3D.new()
-	cam.fov = 70
-	cam.far = 1500
-	_arm.add_child(cam)
-	cam.current = true
+	_cam = Camera3D.new()
+	_cam.fov = 70
+	_cam.far = 1500
+	_pivot.add_child(_cam)  # beside the arm, not under it, so _place_camera can smooth it
+	_cam.current = true
+	_place_camera(0.0)
 
 	_carry_mesh = MeshInstance3D.new()
 	var cb := BoxMesh.new()
@@ -145,7 +161,35 @@ func nearest_interactable():
 			best = t
 	return best
 
-func _process(_delta: float) -> void:
+## Moves the horizontal velocity toward the target: by accel while moving, by decel
+## when there's no input. Never overshoots.
+static func approach_velocity(v: Vector2, target: Vector2, accel: float, decel: float, delta: float) -> Vector2:
+	var rate := decel if target == Vector2.ZERO else accel
+	return v.move_toward(target, rate * delta)
+
+## The right stick's turn amount from its raw position: nothing inside the dead zone,
+## then from 0 at its edge up to 1 at the rim, along LOOK_CURVE.
+static func stick_look(raw: Vector2) -> Vector2:
+	var m := raw.length()
+	if m <= STICK_DEADZONE:
+		return Vector2.ZERO
+	var t := clampf((m - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.0)
+	return raw / m * pow(t, LOOK_CURVE)
+
+## How far back the camera sits this frame: straight in to the arm's hit, so it never
+## shows the inside of a wall, then gently back out once the way is clear.
+static func arm_distance(current: float, hit: float, delta: float) -> float:
+	if hit <= current:
+		return hit
+	return lerpf(current, hit, 1.0 - exp(-ARM_RETURN * delta))
+
+func _place_camera(delta: float) -> void:
+	if _arm_ready:
+		_cam_dist = arm_distance(_cam_dist, _arm.get_hit_length(), delta)
+	_cam.transform = _arm.transform * Transform3D(Basis(), Vector3(0, 0, _cam_dist))
+
+func _process(delta: float) -> void:
+	_place_camera(delta)
 	var hud = get_tree().get_first_node_in_group("hud")
 	if hud:
 		var t = nearest_interactable()
@@ -180,9 +224,10 @@ func _physics_process(delta: float) -> void:
 	elif Input.is_action_just_pressed("jump") and not frozen:
 		velocity.y = jump_velocity
 
+	_arm_ready = true
 	# Right stick looks around, like the mouse.
-	var look := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
-	if look.length() > STICK_DEADZONE:
+	var look := stick_look(Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)))
+	if look != Vector2.ZERO:
 		_pivot.rotation.y -= look.x * stick_sensitivity * delta
 		_tilt(look.y * stick_sensitivity * delta)
 
@@ -197,15 +242,18 @@ func _physics_process(delta: float) -> void:
 	dir.y = 0
 	dir = dir.normalized()
 	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
+	var target := Vector2(dir.x, dir.z) * speed
+	var flat := Vector2(velocity.x, velocity.z)
+	if is_on_floor():
+		flat = approach_velocity(flat, target, ground_accel, ground_decel, delta)
+	elif target != Vector2.ZERO:
+		flat = approach_velocity(flat, target, air_accel, 0.0, delta)  # no input in the air: keep the jump's speed
+	velocity.x = flat.x
+	velocity.z = flat.y
 	if dir != Vector3.ZERO:
-		velocity.x = dir.x * speed
-		velocity.z = dir.z * speed
 		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(dir.x, dir.z), 12.0 * delta)
 		if _model:
 			_model.rotation.y = _body.rotation.y
-	else:
-		velocity.x = move_toward(velocity.x, 0, speed * 10 * delta)
-		velocity.z = move_toward(velocity.z, 0, speed * 10 * delta)
 	move_and_slide()
 	var hs := Vector2(velocity.x, velocity.z).length()
 	if _model:
