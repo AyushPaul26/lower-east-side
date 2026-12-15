@@ -23,7 +23,7 @@ static func run(t: SceneTree) -> void:
 	t._check(Pick.reachable(Vector3.ZERO, f, Vector3(0, 0, 1.2)), "a wallet can be lifted from beside")
 	t._check(not Pick.reachable(Vector3.ZERO, f, Vector3(1, 0, 0.2)), "not from in front")
 	t._check(not Pick.reachable(Vector3.ZERO, f, Vector3(-3, 0, 0)), "not from out of reach")
-	t._check(Pick.PAY_MIN == 15 and Pick.PAY_MAX == 60, "a wallet holds $15 to $60")
+	t._check(Pick.PAY_MIN == 10 and Pick.PAY_MAX == 30, "a wallet holds $10 to $30")
 	t._check(Pick.HEAT > 0.0 and Pick.HEAT < 14.0, "a lift draws heat, less than a break-in")
 	t._check(Pick.shout_heat(true) > Pick.shout_heat(false) and Pick.shout_heat(false) > 0.0, "a victim's shout adds heat, more with a cop near")
 

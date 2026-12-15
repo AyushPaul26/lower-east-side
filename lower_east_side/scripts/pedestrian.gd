@@ -5,7 +5,8 @@ extends Node3D
 ## left far behind. A break-in or a chase close by sends them running along the
 ## sidewalk, away from the trouble, for a few seconds; one who saw a break-in from
 ## close by is a witness and adds a little heat. Each carries a wallet the player
-## can lift from behind (pickpocket.gd). No collisions.
+## can lift from behind (pickpocket.gd). In the rain (weather.gd) everyone walks a
+## little faster, and about half of them put up an umbrella. No collisions.
 
 const SPEED := 1.4  # m/s, a stroll
 const CURB := 1.8  # metres outside the roadway edge
@@ -20,6 +21,12 @@ const WITNESS_DIST := 8.0  # a walker this close to a break-in saw it
 const WITNESS_HEAT := 5.0  # extra heat for a break-in with witnesses, before heat_scale
 const CHASE_CHECK := 0.5  # seconds between looks for a chase going past
 const RESPAWN_RETRY := 0.5  # seconds between tries for a spot near the player
+const RAIN_CHECK := 1.0  # seconds between looks at the weather
+const RAIN_HURRY := 1.35  # walking speed times this in a full shower
+const UMBRELLA_SHARE := 0.5  # share of walkers who carry an umbrella
+const UMBRELLA_UP := 0.25  # rain strength at which they put it up...
+const UMBRELLA_DOWN := 0.1  # ...and below which they fold it again
+const UMBRELLA_COLORS := [Color(0.06, 0.06, 0.07), Color(0.1, 0.14, 0.3), Color(0.45, 0.08, 0.08), Color(0.12, 0.25, 0.16)]
 const CLOTHES := [Color(0.55, 0.12, 0.1), Color(0.12, 0.25, 0.5), Color(0.2, 0.35, 0.2), Color(0.6, 0.55, 0.45),
 	Color(0.15, 0.15, 0.17), Color(0.45, 0.3, 0.5), Color(0.7, 0.45, 0.15), Color(0.85, 0.85, 0.82)]
 
@@ -40,6 +47,32 @@ var _flee := 0.0  # seconds of running left
 var _chase_t := 0.0
 var _respawn_t := 0.0
 var pickpocket: Area3D  # pickpocket.gd: lift this walker's wallet with E
+var rain := 0.0  # the shower's strength as this walker last saw it, 0..1
+var has_umbrella := false  # carries one, put up while it rains
+var _rain_t := 0.0
+var _height := 1.75
+var _umbrella: Node3D  # built the first time it is put up
+
+# One set of umbrella meshes and materials for everyone: a cheap cone and a stick.
+static var _canopy_mesh: Mesh
+static var _stick_mesh: Mesh
+static var _umbrella_mats := {}
+
+## How a walker reacts to rain of strength r: {"speed": times SPEED, "umbrella": up
+## or not for one who carries one}. was_up gives the fold/unfold some slack, so an
+## umbrella doesn't flicker while a shower fades.
+static func rain_reaction(r: float, was_up := false) -> Dictionary:
+	r = clampf(r, 0.0, 1.0)
+	return {"speed": lerpf(1.0, RAIN_HURRY, smoothstep(0.1, 0.6, r)),
+		"umbrella": r >= (UMBRELLA_DOWN if was_up else UMBRELLA_UP)}
+
+## The rain now, from the weather node (weather.gd), or 0 when there is none.
+static func rain_in(tree: SceneTree) -> float:
+	var w: Node = tree.get_first_node_in_group("weather") if tree else null
+	return float(w.rain) if w and "rain" in w else 0.0
+
+func umbrella_up() -> bool:
+	return _umbrella != null and _umbrella.visible
 
 ## Sends every walker within scare_dist of at running, and returns how many were
 ## within WITNESS_DIST: those saw it. skip (a pickpocket's victim) is left out.
@@ -85,7 +118,10 @@ func _ready() -> void:
 	add_to_group("pedestrians")
 	var top: Color = CLOTHES[rng.randi() % CLOTHES.size()]
 	var legs: Color = CLOTHES[rng.randi() % CLOTHES.size()]
-	_model = Art.person({"Azul": top, "Blanco": legs, "Negro": Color(0.08, 0.07, 0.06)}, rng.randf_range(1.65, 1.9))
+	_height = rng.randf_range(1.65, 1.9)
+	_model = Art.person({"Azul": top, "Blanco": legs, "Negro": Color(0.08, 0.07, 0.06)}, _height)
+	has_umbrella = rng.randf() < UMBRELLA_SHARE
+	_rain_t = rng.randf() * RAIN_CHECK  # spread the weather checks over the frames
 	if _model:
 		add_child(_model)
 		Art.animate(_model, false)
@@ -205,7 +241,12 @@ func _physics_process(delta: float) -> void:
 		_chase_t = CHASE_CHECK
 		if chased_near(player.global_position):
 			scare(player.global_position)
-	var speed := SPEED
+	_rain_t -= delta
+	if _rain_t <= 0.0:
+		_rain_t = RAIN_CHECK
+		set_rain(rain_in(get_tree()) if is_inside_tree() else 0.0)
+	var stroll: float = SPEED * rain_reaction(rain).speed
+	var speed: float = stroll
 	if _flee > 0.0:
 		_flee -= delta
 		speed = RUN_SPEED
@@ -213,10 +254,65 @@ func _physics_process(delta: float) -> void:
 		speed = 0.0
 	if speed > 0.0:
 		advance(speed * delta)
-	var anim := -1.0 if speed == 0.0 else (0.45 if speed == SPEED else 1.0)
+	# Strides quicken with a hurried walk; a run has its own pace.
+	var anim := -1.0 if speed == 0.0 else (0.45 * stroll / SPEED if speed == stroll else 1.0)
 	if _model and anim != _anim:
 		Art.animate(_model, anim > 0.0, anim if anim > 0.0 else 1.0)
 	_anim = anim
+
+## Takes in the rain strength r: the walking pace follows it in _physics_process,
+## and one who carries an umbrella puts it up or folds it.
+func set_rain(r: float) -> void:
+	rain = clampf(r, 0.0, 1.0)
+	if not has_umbrella:
+		return
+	var up: bool = rain_reaction(rain, umbrella_up()).umbrella
+	if up and _umbrella == null:
+		_umbrella = _make_umbrella()
+		add_child(_umbrella)
+	if _umbrella:
+		_umbrella.visible = up
+
+## A dark canopy on a stick, held a little to the right above the head.
+func _make_umbrella() -> Node3D:
+	if _canopy_mesh == null:
+		var c := CylinderMesh.new()
+		c.top_radius = 0.04
+		c.bottom_radius = 0.55
+		c.height = 0.22
+		c.radial_segments = 8
+		c.rings = 1
+		c.cap_bottom = false
+		_canopy_mesh = c
+		var s := CylinderMesh.new()
+		s.top_radius = 0.012
+		s.bottom_radius = 0.012
+		s.height = 0.8
+		s.radial_segments = 4
+		s.rings = 1
+		_stick_mesh = s
+	var col: Color = UMBRELLA_COLORS[rng.randi() % UMBRELLA_COLORS.size()]
+	if not _umbrella_mats.has(col):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.roughness = 0.35  # wet fabric has a sheen
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED  # seen from below as well
+		_umbrella_mats[col] = m
+	var u := Node3D.new()
+	u.name = "Umbrella"
+	u.position = Vector3(-0.12, _height - 0.6, 0.05)  # hand at the shoulder, canopy just over the head
+	var stick := MeshInstance3D.new()
+	stick.mesh = _stick_mesh
+	stick.material_override = _umbrella_mats[col]
+	stick.position.y = 0.4
+	stick.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	u.add_child(stick)
+	var canopy := MeshInstance3D.new()
+	canopy.mesh = _canopy_mesh
+	canopy.material_override = _umbrella_mats[col]
+	canopy.position.y = 0.8 + 0.11 - 0.05
+	u.add_child(canopy)
+	return u
 
 ## True if cops are chasing the player and the player is within SCARE_DIST.
 func chased_near(pos: Vector3) -> bool:
