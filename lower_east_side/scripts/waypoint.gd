@@ -7,6 +7,13 @@ extends Control
 
 const COLLECT_AT := 100  # register cash worth walking back for
 const NEAR := 40.0  # metres; floating titles show up to 45 m
+const TOP := 100.0  # pixels from the top of the screen
+const BELOW_INFO := 6.0  # gap under the HUD's goal and controls while they show
+
+## How far from the top to put the arrow: TOP, or lower while the HUD's info block
+## (ending at info_bottom, 0 once faded) would otherwise sit under it.
+static func top_for(info_bottom: float) -> float:
+	return maxf(TOP, info_bottom + BELOW_INFO)
 
 var player: Node3D  # player.gd
 var places := {}  # main.gd's placed objects: "fence", "bodega", "laundromat", "pizzeria", "cars"
@@ -89,7 +96,12 @@ func _ready() -> void:
 	add_child(_label)
 	visible = false
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var hud := get_parent()
+	if hud and hud.has_method("info_bottom"):
+		# Ease rather than jump back up when the info block fades.
+		offset_top = move_toward(offset_top, top_for(hud.info_bottom()), 120.0 * delta)
+		offset_bottom = offset_top + 50
 	var bodega = places.get("bodega")
 	if player == null or bodega == null:
 		visible = false

@@ -6,9 +6,16 @@ extends CanvasLayer
 const Settings := preload("res://scripts/settings.gd")
 const Controls := preload("res://scripts/controls.gd")
 const KeyBindings := preload("res://scripts/key_bindings.gd")
+const DebugTools := preload("res://scripts/debug_tools.gd")
 
 var panel: PanelContainer
-var pause_on_focus_loss := DisplayServer.get_name() != "headless"  # tests turn it on
+var pause_on_focus_loss := pauses_on_focus_loss(DisplayServer.get_name() == "headless", DebugTools.read_switches())  # tests turn it on
+
+## Whether losing window focus should pause: in a real windowed game, yes; headless,
+## or in a debug run (a screenshot, a pose, a benchmark), no, or another window
+## popping up would freeze the run before it saves its frame.
+static func pauses_on_focus_loss(headless: bool, switches: Dictionary) -> bool:
+	return not headless and switches.is_empty()
 var _box: VBoxContainer
 var _resume: Button
 var _fullscreen: CheckBox

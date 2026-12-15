@@ -4,6 +4,8 @@ extends Node3D
 ## a soft pool of light on the ground, drawn as a flat glow rather than a real light.
 ## The lamps are drawn in three batches (posts, heads, pools), and only the few
 ## lamps nearest the player get a real OmniLight3D, so a street of them stays cheap.
+## A real light stays on its lamp while that lamp is still among the nearest; when
+## it isn't, the light fades out before it moves, and fades in at its new lamp.
 
 const CURB := 0.5  # metres outside the roadway edge
 const HEIGHT := 5.6  # top of the post
@@ -16,6 +18,7 @@ const LIGHT_RANGE := 14.0
 const LIGHT_ENERGY := 2.2
 const HEAD_GLOW := 5.0  # emission strength of a lit head at full night
 const WARM := Color(1.0, 0.8, 0.52)
+const FADE := 0.4  # seconds for a real light to fade out, or in at a new lamp
 
 ## How lit the lamps are, 0 by day to 1 at night. day_night.gd sets it through glow().
 static var lit := 0.0
@@ -26,6 +29,9 @@ var player: Node3D
 var heads: Array[Vector3] = []  # where each lamp's light hangs
 var spots: Array = []  # what build() was given: [{p, to_road}]
 var _lights: Array[OmniLight3D] = []
+var _at: Array = []  # per real light: the lamp head (Vector3) it hangs at, or null
+var _fade: Array[float] = []  # per real light: 0 (out) to 1 (full)
+var _wanted: Array[Vector3] = []  # the lamps that should have a real light now
 var _pools: MultiMeshInstance3D
 var _retarget := 0.0
 
@@ -142,6 +148,8 @@ func build(at: Array) -> void:
 		l.visible = false
 		add_child(l)
 		_lights.append(l)
+		_at.append(null)
+		_fade.append(0.0)
 	_update(true)
 
 func _batch(mesh: Mesh, xforms: Array[Transform3D], offset: Vector3, shadow: bool) -> MultiMeshInstance3D:
@@ -171,23 +179,53 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_retarget -= delta
-	_update(false)
+	_update(false, delta)
 
-## Shows or hides the glow and moves the real lights to the lamps nearest the
-## player, at most 4 times a second unless forced.
-func _update(force: bool) -> void:
+## Which lamp each real light should hang at, given where each is now (at, a lamp
+## or null), how lit each is (fades, 0 to 1) and the lamps that should be lit
+## (wanted). A light already at a wanted lamp stays. A light at a lamp no longer
+## wanted stays while it fades out. A free or faded-out light takes a wanted lamp
+## no other light holds, nearest first, or is left free (null).
+static func reassign(at: Array, fades: Array, wanted: Array) -> Array:
+	var out := at.duplicate()
+	var held := []
+	for a in out:
+		if a != null and wanted.has(a):
+			held.append(a)
+	for i in out.size():
+		if out[i] != null and (wanted.has(out[i]) or fades[i] > 0.0):
+			continue
+		out[i] = null
+		for w in wanted:
+			if not held.has(w):
+				out[i] = w
+				held.append(w)
+				break
+	return out
+
+## Shows or hides the glow, picks the lamps nearest the player at most 4 times a
+## second unless forced, and moves and fades the real lights toward them.
+func _update(force: bool, delta := 0.0) -> void:
 	var on := lit > 0.01
 	_pools.visible = on
-	if (force or _retarget <= 0.0) and on and player:
-		_retarget = 0.25
-		var near := nearest(player.global_position, REAL_LIGHTS)
-		for i in _lights.size():
-			_lights[i].visible = i < near.size()
-			if i < near.size():
-				_lights[i].global_position = near[i]
 	if not on:
 		_retarget = 0.0  # so the lights find their lamps on the first frame they come back on
-	for l in _lights:
-		if not on:
+		for i in _lights.size():
+			_lights[i].visible = false
+			_at[i] = null
+			_fade[i] = 0.0
+		return
+	if player and (force or _retarget <= 0.0):
+		_retarget = 0.25
+		_wanted = nearest(player.global_position, REAL_LIGHTS)
+	_at = reassign(_at, _fade, _wanted)
+	for i in _lights.size():
+		var l := _lights[i]
+		if _at[i] == null:
 			l.visible = false
-		l.light_energy = LIGHT_ENERGY * lit
+			_fade[i] = 0.0
+			continue
+		l.global_position = _at[i]
+		l.visible = true
+		_fade[i] = move_toward(_fade[i], 1.0 if _wanted.has(_at[i]) else 0.0, delta / FADE)
+		l.light_energy = LIGHT_ENERGY * lit * _fade[i]

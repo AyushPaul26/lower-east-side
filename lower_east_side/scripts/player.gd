@@ -3,6 +3,8 @@ extends CharacterBody3D
 ## mouse to look. Esc pauses (pause_menu.gd); mouse sensitivity and invert Y
 ## come from settings.gd. The player speeds up and slows down over a moment, and the
 ## camera keeps a little room off walls and cars, pulling in at once and easing back out.
+## The body moves in physics steps (60 a second); the drawn body and the camera are
+## placed between the last two steps every frame, so motion is smooth at any frame rate.
 
 @export var walk_speed := 4.5
 @export var sprint_speed := 8.0
@@ -17,6 +19,7 @@ const LOOK_CURVE := 2.0  # right-stick push is raised to this power: fine aim ne
 const ARM_LENGTH := 4.5
 const CAMERA_RADIUS := 0.25  # the camera keeps this far off walls and cars
 const ARM_RETURN := 5.0  # how fast the camera eases back out once the way is clear, per second
+const TELEPORT := 2.0  # metres in one physics step that can only be a respawn or a move from outside
 const Settings := preload("res://scripts/settings.gd")
 
 ## Adds controller bindings to the keyboard actions in the input map: left stick to move,
@@ -48,7 +51,10 @@ static func _add_event(action: String, ev: InputEvent) -> void:
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _pivot: Node3D
 var _arm: SpringArm3D  # finds how far back the camera can go; the camera itself is placed in _process
-var _cam: Camera3D
+var _cam: Camera3D  # placed in world space each frame, at the drawn position
+var _visual: Node3D  # the body, model and carried box, drawn between physics steps
+var _tick_from := Vector3.ZERO  # where the body was at the last two physics steps
+var _tick_to := Vector3.ZERO
 var _cam_dist := ARM_LENGTH
 var _arm_ready := false  # the arm measures in the physics step, so wait for its first one
 var _body: MeshInstance3D
@@ -70,6 +76,8 @@ func _ready() -> void:
 	shape.position.y = 0.9
 	add_child(shape)
 
+	_visual = Node3D.new()
+	add_child(_visual)
 	_body = MeshInstance3D.new()
 	var mesh := CapsuleMesh.new()
 	mesh.radius = 0.35
@@ -79,10 +87,10 @@ func _ready() -> void:
 	mesh.material = mat
 	_body.mesh = mesh
 	_body.position.y = 0.9
-	add_child(_body)
+	_visual.add_child(_body)
 	_model = Art.person({"Azul": Color(0.42, 0.38, 0.3), "Blanco": Color(0.85, 0.45, 0.12), "Negro": Color(0.1, 0.1, 0.11)})
 	if _model:
-		add_child(_model)
+		_visual.add_child(_model)
 		_body.visible = false
 
 	_pivot = Node3D.new()
@@ -102,8 +110,11 @@ func _ready() -> void:
 	_cam.fov = 70
 	_cam.far = 1500
 	_pivot.add_child(_cam)  # beside the arm, not under it, so _place_camera can smooth it
+	_cam.top_level = true  # placed in world space, at the drawn position, by _place_camera
 	_cam.current = true
-	_place_camera(0.0)
+	_tick_from = global_position
+	_tick_to = global_position
+	_place_camera(0.0, global_position)
 
 	_carry_mesh = MeshInstance3D.new()
 	var cb := BoxMesh.new()
@@ -114,7 +125,7 @@ func _ready() -> void:
 	_carry_mesh.mesh = cb
 	_carry_mesh.position.y = 2.1
 	_carry_mesh.visible = false
-	add_child(_carry_mesh)
+	_visual.add_child(_carry_mesh)
 	add_to_group("player")
 
 	if DisplayServer.get_name() != "headless":
@@ -183,13 +194,31 @@ static func arm_distance(current: float, hit: float, delta: float) -> float:
 		return hit
 	return lerpf(current, hit, 1.0 - exp(-ARM_RETURN * delta))
 
-func _place_camera(delta: float) -> void:
+## Where to draw the body this frame: frac of the way (0 to 1) from the last physics
+## step's position to this one's. Something that moved the player from outside the
+## physics step (a respawn, a bust, a debug pose) shows at once, not slid to.
+func drawn_position(frac: float) -> Vector3:
+	if not global_position.is_equal_approx(_tick_to):
+		_tick_from = global_position
+		_tick_to = global_position
+	return _tick_from.lerp(_tick_to, clampf(frac, 0.0, 1.0))
+
+## Called at the end of each physics step, once the body has moved.
+func _end_tick() -> void:
+	var now := global_position
+	_tick_from = _tick_to if now.distance_to(_tick_to) <= TELEPORT else now
+	_tick_to = now
+
+## Draws the body and puts the camera at drawn, the position between physics steps.
+func _place_camera(delta: float, drawn: Vector3) -> void:
 	if _arm_ready:
 		_cam_dist = arm_distance(_cam_dist, _arm.get_hit_length(), delta)
-	_cam.transform = _arm.transform * Transform3D(Basis(), Vector3(0, 0, _cam_dist))
+	_visual.position = global_transform.basis.inverse() * (drawn - global_position)
+	var pivot := Transform3D(global_transform.basis, drawn) * _pivot.transform
+	_cam.global_transform = pivot * _arm.transform * Transform3D(Basis(), Vector3(0, 0, _cam_dist))
 
 func _process(delta: float) -> void:
-	_place_camera(delta)
+	_place_camera(delta, drawn_position(Engine.get_physics_interpolation_fraction()))
 	var hud = get_tree().get_first_node_in_group("hud")
 	if hud:
 		var t = nearest_interactable()
@@ -236,6 +265,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0
 		move_and_slide()
 		_footsteps(0.0)
+		_end_tick()
 		return
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (_pivot.global_transform.basis * Vector3(input.x, 0, input.y))
@@ -263,3 +293,4 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < -20:
 		global_position = Vector3(0, 3, 0)
 		velocity = Vector3.ZERO
+	_end_tick()
