@@ -1,6 +1,9 @@
 extends AnimatableBody3D
 ## A car driving the street network: follows one street polyline in its right-hand lane,
-## U-turns at the end, slows for the player and for the car ahead.
+## turns onto another street at a corner (U-turns at a dead end), slows for the player
+## and for the car ahead. Its brake lights come on as it slows or waits, an amber
+## blinker shows the side it is about to turn to, and it honks at the player for
+## standing in its way (and, now and then, at a jam ahead).
 
 const StreetLights := preload("res://scripts/street_lights.gd")
 const LENGTH := 4.4
@@ -8,9 +11,35 @@ const CRUISE := 8.5  # m/s, about 19 mph: side-street traffic
 const LOOKAHEAD := 9.0
 const BEAM := 8.0  # how far ahead the headlights light the road
 
+# Turn signals: the blinker comes on this far before the corner (about 2 s at cruise),
+# and the car eases down to TURN_SPEED for the last stretch before it turns.
+const SIGNAL_LEAD := 17.0
+const SLOW_LEAD := 9.0
+const TURN_SPEED := 5.0
+const BLINK := 0.7  # seconds for one on-off flash
+const STRAIGHT := 0.9  # cos of the angle under which a change of street is not a turn
+const BRAKE_HOLD := 0.4  # seconds the brake lights stay on after the car stops slowing
+
+# The horn. Waiting for the player: a short double beep after HONK_DELAY, again every
+# HONK_GAP while they stay put, and from the second time on a long blast with a longer
+# cooldown. Stuck behind other traffic: after STUCK_HONK, a STUCK_CHANCE of a double
+# beep, tried again every STUCK_RETRY.
+const HONK_DELAY := 1.0
+const HONK_GAP := 4.0
+const LONG_COOLDOWN := 8.0
+const STUCK_HONK := 6.0
+const STUCK_RETRY := 10.0
+const STUCK_CHANCE := 0.3
+const HELD_SPEED := 2.0  # m/s: slower than this and the car counts as held up
+enum { HONK_NONE, HONK_DOUBLE, HONK_LONG }
+enum { BLOCK_NONE, BLOCK_PLAYER, BLOCK_TRAFFIC }
+const HORN_RATE := 22050
+
 ## How lit the car lights are, 0 by day to 1 at night. day_night.gd sets it through lights_on().
 static var lit := 0.0
-static var _light_mats := []  # headlights, tail lights, beam on the road: shared by every car
+## Headlights, tail lights, beam on the road, brake lights, blinkers: shared by every car.
+static var _light_mats := []
+static var _horns := {}  # HONK_DOUBLE / HONK_LONG -> AudioStreamWAV, made once
 
 ## Sets every car's headlights and tail lights, from 0 (day, off) to 1 (night).
 static func lights_on(d: float) -> void:
@@ -26,6 +55,9 @@ static func lights_on(d: float) -> void:
 	m[0].emission_energy_multiplier = 4.0 * d
 	m[1].emission_energy_multiplier = 3.0 * d
 	m[2].albedo_color = Color(0.6 * d, 0.55 * d, 0.45 * d)  # additive: alpha stays 1
+	# Brake lights and blinkers show by day too: a little glow then, a clear one at night.
+	m[3].emission_energy_multiplier = 1.5 + 6.5 * d
+	m[4].emission_energy_multiplier = 3.0 + 4.0 * d
 
 static func light_materials() -> Array:
 	if _light_mats.is_empty():
@@ -44,7 +76,92 @@ static func light_materials() -> Array:
 		beam.albedo_texture = StreetLights.radial_glow(Vector2(0.5, 0.0), Vector2(0.5, 1.0))
 		beam.albedo_color = Color.BLACK
 		_light_mats.append(beam)
+		for c in [Color(1.0, 0.05, 0.03), Color(1.0, 0.5, 0.05)]:  # brake red, blinker amber
+			var m := StandardMaterial3D.new()
+			m.albedo_color = c * 0.7
+			m.emission_enabled = true
+			m.emission = c
+			m.emission_energy_multiplier = 1.5
+			_light_mats.append(m)
 	return _light_mats
+
+# ---------------------------------------------------------------- plain functions
+
+## Whether the brake lights show: while the car slows, and while it waits at a stop.
+static func brake_lit(target: float, speed: float) -> bool:
+	return target < speed - 0.05 or (target <= 0.0 and speed < 0.5)
+
+## Which way a change of heading turns: -1 left, 1 right, 0 straight on. Headings are
+## on the map (x, z); the car drives on the right, where right is (-fwd.y, fwd.x).
+static func turn_side(heading: Vector2, next: Vector2) -> int:
+	heading = heading.normalized()
+	next = next.normalized()
+	if heading.dot(next) > STRAIGHT:
+		return 0
+	return 1 if next.dot(Vector2(-heading.y, heading.x)) > 0.0 else -1
+
+## Whether a blinker on for `t` seconds is lit right now: it starts lit.
+static func blink_on(t: float) -> bool:
+	return fmod(t, BLINK) < BLINK * 0.55
+
+## One step of a car's horn. `s` holds its state between calls (start with {}),
+## `blocker` is BLOCK_NONE, BLOCK_PLAYER or BLOCK_TRAFFIC, `roll` a random 0..1 for the
+## rare honk at a jam. Returns HONK_NONE, HONK_DOUBLE or HONK_LONG.
+static func horn_step(s: Dictionary, blocker: int, speed: float, delta: float, roll: float) -> int:
+	s.cool = maxf(0.0, s.get("cool", 0.0) - delta)
+	if blocker == BLOCK_NONE or speed >= HELD_SPEED:
+		s.hold = 0.0
+		s.honks = 0
+		s.retry = STUCK_HONK
+		return HONK_NONE
+	s.hold = s.get("hold", 0.0) + delta
+	if blocker == BLOCK_PLAYER:
+		if s.hold < HONK_DELAY or s.cool > 0.0:
+			return HONK_NONE
+		s.honks = s.get("honks", 0) + 1
+		if s.honks >= 2:
+			s.cool = LONG_COOLDOWN
+			return HONK_LONG
+		s.cool = HONK_GAP
+		return HONK_DOUBLE
+	if s.hold < s.get("retry", STUCK_HONK):
+		return HONK_NONE
+	s.retry = s.hold + STUCK_RETRY
+	if roll >= STUCK_CHANCE or s.cool > 0.0:
+		return HONK_NONE
+	s.cool = HONK_GAP * 2.0
+	return HONK_DOUBLE
+
+## The horn sound for HONK_DOUBLE (beep-beep) or HONK_LONG, made from two detuned
+## square-ish tones like a car's twin horn. Made once and shared.
+static func horn_stream(kind: int) -> AudioStreamWAV:
+	if not _horns.has(kind):
+		var beeps := [[0.0, 0.12], [0.19, 0.2]] if kind == HONK_DOUBLE else [[0.0, 0.75]]
+		var end_s: float = beeps[-1][0] + beeps[-1][1]
+		var n := int(end_s * HORN_RATE) + 1
+		var data := PackedByteArray()
+		data.resize(n * 2)
+		for i in n:
+			var t := float(i) / HORN_RATE
+			var env := 0.0
+			for b in beeps:
+				var into: float = t - b[0]
+				if into >= 0.0 and into <= b[1]:
+					env = minf(1.0, minf(into / 0.008, (b[1] - into) / 0.025))
+			var v := 0.0
+			if env > 0.0:
+				v = tanh(3.0 * sin(TAU * 415.0 * t)) + tanh(3.0 * sin(TAU * 522.0 * t))
+				v *= 0.33 * env
+			data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 32000.0))
+		var w := AudioStreamWAV.new()
+		w.format = AudioStreamWAV.FORMAT_16_BITS
+		w.mix_rate = HORN_RATE
+		w.stereo = false
+		w.data = data
+		_horns[kind] = w
+	return _horns[kind]
+
+# ---------------------------------------------------------------- node
 
 var path: PackedVector2Array  # street centreline
 var half_width := 5.0
@@ -57,6 +174,17 @@ var player: Node3D
 var bounds := Rect2()  # turn around when leaving this (the built-up area)
 var network: Array = []  # every drivable street: [{pts, w}], for turning at corners
 var light_mesh: MeshInstance3D  # headlights, tail lights and their beam, shown only after dark
+var brake_mesh: MeshInstance3D  # brake lights, shown while braking, day or night
+var blinker_meshes: Array[MeshInstance3D] = []  # [left, right] amber blinkers
+var braking := false
+var signal_side := 0  # -1 left, 1 right, 0 none: the blinker that is on
+var honks := 0  # how many times this car has honked
+var _brake_hold := 0.0
+var _blink_t := 0.0
+var _signal_off := 0.0  # seconds the blinker stays on after the turn
+var _plan := {}  # the street to take at the coming corner: {"opt": [...] or [], "side": int}
+var _horn_state := {}
+var _horn: AudioStreamPlayer3D
 
 func _ready() -> void:
 	add_to_group("traffic")
@@ -89,6 +217,19 @@ func _ready() -> void:
 	light_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	light_mesh.visible = lit > 0.01
 	add_child(light_mesh)
+	# Brake lights and blinkers: small meshes over the lamps with shared materials,
+	# hidden until needed, so a car that isn't braking or turning draws nothing extra.
+	var signals := signal_meshes(body)
+	for k in signals.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = signals[k]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visible = false
+		add_child(mi)
+		if k == 0:
+			brake_mesh = mi
+		else:
+			blinker_meshes.append(mi)
 	var s: AudioStream = Art.res(Art.SFX + "engine.ogg")
 	if s:
 		if s is AudioStreamOggVorbis:
@@ -137,12 +278,44 @@ static func car_lights(body: AABB) -> ArrayMesh:
 	mesh.surface_set_material(2, mats[2])
 	return mesh
 
+## [brake lights, left blinker, right blinker] for a car body (car space, +Z forward,
+## so the driver's right is -X). The brake lights sit just behind the tail lights and
+## cover them; each blinker is a front and a rear lamp at that corner.
+static func signal_meshes(body: AABB) -> Array:
+	var mats := light_materials()
+	var y := body.position.y + body.size.y * 0.3
+	var cx := body.position.x + body.size.x * 0.5
+	var front := body.end.z + 0.02
+	var back := body.position.z - 0.02
+	var brake := BoxMesh.new()
+	brake.size = Vector3(0.4, 0.2, 0.04)
+	var amber := BoxMesh.new()
+	amber.size = Vector3(0.22, 0.15, 0.04)
+	var out := []
+	var parts := [
+		[brake, [Vector3(cx - body.size.x * 0.32, y, back), Vector3(cx + body.size.x * 0.32, y, back)], mats[3]],
+	]
+	for side in [-1.0, 1.0]:  # left (+X), then right (-X)
+		var sx: float = cx - side * body.size.x * 0.44
+		parts.append([amber, [Vector3(sx, y + 0.02, front), Vector3(sx, y + 0.17, back)], mats[4]])
+	for p in parts:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for at in p[1]:
+			st.append_from(p[0], 0, Transform3D(Basis(), at))
+		var mesh := st.commit()
+		mesh.surface_set_material(0, p[2])
+		out.append(mesh)
+	return out
+
 func start(p: PackedVector2Array, hw: float, seg: int, dir: int) -> void:
 	path = p
 	half_width = hw
 	_seg = seg
 	_dir = dir
 	_t = 0.0
+	_plan = {}
+	_set_signal(0)
 	_apply()
 
 func distance_along() -> float:
@@ -169,6 +342,10 @@ func _apply() -> void:
 	rotation.y = lerp_angle(rotation.y, want, 0.25)
 
 func _blocked() -> bool:
+	return _blocker() != BLOCK_NONE
+
+## What holds the car up: BLOCK_PLAYER, BLOCK_TRAFFIC (a car or a cop ahead) or BLOCK_NONE.
+func _blocker() -> int:
 	var e := seg_ends()
 	var d2: Vector2 = (e[1] - e[0]).normalized()
 	var fwd := Vector3(d2.x, 0, d2.y)
@@ -180,21 +357,24 @@ func _blocked() -> bool:
 		var side := (to - fwd * ahead).length()
 		return ahead > 0.5 and ahead < LOOKAHEAD and side < 2.2
 	if player and check.call(player.global_position):
-		return true
+		return BLOCK_PLAYER
 	for c in get_tree().get_nodes_in_group("traffic"):
 		if c != self and check.call(c.global_position):
-			return true
+			return BLOCK_TRAFFIC
 	for c in get_tree().get_nodes_in_group("cops"):
 		if check.call(c.global_position):
-			return true
-	return false
+			return BLOCK_TRAFFIC
+	return BLOCK_NONE
 
-func _next_street() -> void:
-	# At the end of this OSM way: carry on along another street that starts here,
-	# preferring not to double back. U-turn only at a real dead end.
+## Picks the street to take at the end of this OSM way: {"opt": [street, dir, seg] or
+## [] for a U-turn, "side": the blinker for it}. Picked ahead of the corner, so the
+## blinker can show where the car is going.
+func _pick_next() -> Dictionary:
+	# Carry on along another street that starts here, preferring not to double back.
+	# U-turn only at a real dead end.
 	var end_p: Vector2 = path[path.size() - 1] if _dir == 1 else path[0]
-	var e := seg_ends()
-	var heading: Vector2 = (e[1] - e[0]).normalized()
+	var heading: Vector2 = (path[path.size() - 1] - path[path.size() - 2]) if _dir == 1 else (path[0] - path[1])
+	heading = heading.normalized()
 	var opts := []
 	for st in network:
 		var pts: PackedVector2Array = st.pts
@@ -204,18 +384,70 @@ func _next_street() -> void:
 			if pts[k].distance_to(end_p) > 3.0:
 				continue
 			# Either way along the other street, from the shared corner.
-			if k < pts.size() - 1 and (pts[k + 1] - pts[k]).normalized().dot(heading) > -0.5:
-				opts.append([st, 1, k])
-			if k > 0 and (pts[k - 1] - pts[k]).normalized().dot(heading) > -0.5:
-				opts.append([st, -1, k - 1])
+			if k < pts.size() - 1:
+				var out := (pts[k + 1] - pts[k]).normalized()
+				if out.dot(heading) > -0.5:
+					opts.append([st, 1, k, out])
+			if k > 0:
+				var out := (pts[k - 1] - pts[k]).normalized()
+				if out.dot(heading) > -0.5:
+					opts.append([st, -1, k - 1, out])
 	if opts.is_empty():
+		return {"opt": [], "side": -1}  # a U-turn swings out to the left
+	var o: Array = opts[randi() % opts.size()]
+	return {"opt": o, "side": turn_side(heading, o[3])}
+
+func _next_street() -> void:
+	# At the end of this OSM way: take the street picked on the way to the corner.
+	var plan := _plan if not _plan.is_empty() else _pick_next()
+	_plan = {}
+	if signal_side != 0:
+		_signal_off = 0.6  # the blinker goes off just after the turn
+	var o: Array = plan.opt
+	if o.is_empty():
 		_dir = -_dir
 		return
-	var o = opts[randi() % opts.size()]
 	path = o[0].pts
 	half_width = o[0].w * 0.5
 	_dir = o[1]
 	_seg = o[2]
+
+## Metres left to the end of this OSM way, or `cap` if it is further than that.
+func _to_corner(cap: float) -> float:
+	var left := -_t
+	var s := _seg
+	while s >= 0 and s < path.size() - 1:
+		left += path[s].distance_to(path[s + 1])
+		if left >= cap:
+			return cap
+		s += _dir
+	return maxf(left, 0.0)
+
+func _set_signal(side: int) -> void:
+	if side != signal_side:
+		signal_side = side
+		_blink_t = 0.0
+	for k in blinker_meshes.size():
+		var on := signal_side == (-1 if k == 0 else 1) and blink_on(_blink_t)
+		if blinker_meshes[k].visible != on:
+			blinker_meshes[k].visible = on
+
+func _honk(kind: int) -> void:
+	honks += 1
+	# Headless runs (tests, the autotest) have nothing to hear, and a playing stream
+	# would linger at exit; the count still goes up.
+	if DisplayServer.get_name() == "headless":
+		return
+	if _horn == null:
+		_horn = AudioStreamPlayer3D.new()
+		_horn.unit_size = 7.0
+		_horn.max_distance = 70.0
+		_horn.volume_db = -9.0
+		_horn.pitch_scale = randf_range(0.88, 1.15)  # every car its own horn
+		_horn.position = Vector3(0, 0.8, LENGTH * 0.4)
+		add_child(_horn)
+	_horn.stream = horn_stream(kind)
+	_horn.play()
 
 ## True if driving along segment e (from seg_ends()) takes the car further from the city.
 func _heading_out(e: Array, here: Vector2) -> bool:
@@ -224,7 +456,29 @@ func _heading_out(e: Array, here: Vector2) -> bool:
 func _physics_process(delta: float) -> void:
 	if path.size() < 2:
 		return
-	var target := 0.0 if _blocked() else CRUISE
+	var blocker := _blocker()
+	var target := 0.0 if blocker != BLOCK_NONE else CRUISE
+	# Pick the street at the coming corner early, blink towards it, slow for the turn.
+	var corner := _to_corner(SIGNAL_LEAD)
+	if corner < SIGNAL_LEAD and _plan.is_empty() and network.size() > 0:
+		_plan = _pick_next()
+	if not _plan.is_empty():
+		_signal_off = 0.0
+		if _plan.side != 0 and corner < SLOW_LEAD:
+			target = minf(target, TURN_SPEED)
+	elif _signal_off > 0.0:
+		_signal_off -= delta
+	_blink_t += delta
+	_set_signal(_plan.side if not _plan.is_empty() else (signal_side if _signal_off > 0.0 else 0))
+	_brake_hold = BRAKE_HOLD if brake_lit(target, _speed) else maxf(0.0, _brake_hold - delta)
+	var brake_now := _brake_hold > 0.0
+	if brake_now != braking:
+		braking = brake_now
+		if brake_mesh:
+			brake_mesh.visible = braking
+	var honk := horn_step(_horn_state, blocker, _speed, delta, randf())
+	if honk != HONK_NONE:
+		_honk(honk)
 	_speed = move_toward(_speed, target, (14.0 if target < _speed else 3.0) * delta)
 	_t += _speed * delta
 	var e := seg_ends()
@@ -244,6 +498,7 @@ func _physics_process(delta: float) -> void:
 		# the car heads back in, so this doesn't fire again while it is still outside.
 		_t = maxf(seg_len - _t, 0.0)
 		_dir = -_dir
+		_plan = {}  # the corner it was heading for is behind it now
 	_apply()
 	if _engine:
 		_engine.pitch_scale = 0.7 + 0.5 * (_speed / CRUISE)

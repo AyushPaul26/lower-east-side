@@ -1,0 +1,187 @@
+extends RefCounted
+## Traffic life (scripts/traffic_car.gd): a car held up by the player honks a double
+## beep after about a second, waits out a cooldown, then gives a long blast; a car
+## stuck in a jam honks only now and then; brake lights show while a car slows or
+## waits, by day a little and at night clearly; and an amber blinker shows the side a
+## car turns to, for the couple of seconds before the corner. No audio hardware needed.
+
+const GROUP := "traffic_life"
+const Car := preload("res://scripts/traffic_car.gd")
+
+static func _steps(s: Dictionary, blocker: int, seconds: float, roll := 1.0) -> Array:
+	# Honks (with the time they came) over `seconds` of 0.1 s steps, standing still.
+	var out := []
+	var n := int(round(seconds / 0.1))
+	for i in n:
+		var h := Car.horn_step(s, blocker, 0.0, 0.1, roll)
+		if h != Car.HONK_NONE:
+			out.append([h, snappedf((i + 1) * 0.1, 0.01)])
+	return out
+
+static func _car(t: SceneTree, network: Array, from: Dictionary, seg: int, dir: int) -> Node3D:
+	var car: Node3D = Car.new()
+	t.root.add_child(car)
+	car.set_physics_process(false)
+	car.network = network
+	car.start(from.pts, from.w * 0.5, seg, dir)
+	car._speed = Car.CRUISE
+	return car
+
+static func run(t: SceneTree) -> void:
+	# ---- the horn, as plain timing
+	var s := {}
+	var h := _steps(s, Car.BLOCK_PLAYER, 0.9)
+	t._check(h.is_empty(), "no honk in the first moment of being held up (got %s)" % str(h))
+	h = _steps(s, Car.BLOCK_PLAYER, 0.2)
+	t._check(h.size() == 1 and h[0][0] == Car.HONK_DOUBLE, "held up by the player for a second, the car gives a double beep (got %s)" % str(h))
+	h = _steps(s, Car.BLOCK_PLAYER, Car.HONK_GAP - 0.2)
+	t._check(h.is_empty(), "then waits out a cooldown (got %s)" % str(h))
+	h = _steps(s, Car.BLOCK_PLAYER, 0.4)
+	t._check(h.size() == 1 and h[0][0] == Car.HONK_LONG, "standing put earns a long honk next (got %s)" % str(h))
+	h = _steps(s, Car.BLOCK_PLAYER, Car.LONG_COOLDOWN - 0.2)
+	t._check(h.is_empty(), "with a longer cooldown after it (got %s)" % str(h))
+	var again := {}
+	h = _steps(again, Car.BLOCK_PLAYER, 1.1)
+	_steps(again, Car.BLOCK_NONE, 0.5)
+	h = _steps(again, Car.BLOCK_PLAYER, 1.2)
+	t._check(h.is_empty(), "stepping out and back in doesn't skip the cooldown (got %s)" % str(h))
+	h = _steps(again, Car.BLOCK_PLAYER, Car.HONK_GAP)
+	t._check(h.size() == 1 and h[0][0] == Car.HONK_DOUBLE, "a fresh hold starts over with a double beep (got %s)" % str(h))
+	var moving := {}
+	var any := false
+	for i in 100:
+		any = any or Car.horn_step(moving, Car.BLOCK_PLAYER, Car.HELD_SPEED + 1.0, 0.1, 0.0) != Car.HONK_NONE
+	t._check(not any, "a car still rolling doesn't honk")
+	var jam := {}
+	h = _steps(jam, Car.BLOCK_TRAFFIC, Car.STUCK_HONK - 0.2, 0.0)
+	t._check(h.is_empty(), "a car in a jam is patient at first (got %s)" % str(h))
+	h = _steps(jam, Car.BLOCK_TRAFFIC, 0.4, 0.0)
+	t._check(h.size() == 1 and h[0][0] == Car.HONK_DOUBLE, "after a while stuck it may honk (got %s)" % str(h))
+	var calm := {}
+	h = _steps(calm, Car.BLOCK_TRAFFIC, 60.0, 0.99)
+	t._check(h.is_empty(), "when the dice say no, a jam stays quiet (got %s)" % str(h))
+	var tries := {}
+	h = _steps(tries, Car.BLOCK_TRAFFIC, 60.0, 0.0)
+	t._check(h.size() >= 2 and h.size() <= 6, "even a jam that lasts a minute honks only now and then (%d honks)" % h.size())
+	t._check(Car.STUCK_CHANCE < 0.5, "most of the time a jam stays quiet")
+
+	# ---- the horn sound, made in code
+	for kind in [Car.HONK_DOUBLE, Car.HONK_LONG]:
+		var w: AudioStreamWAV = Car.horn_stream(kind)
+		var secs := w.data.size() / 2.0 / w.mix_rate
+		var peak := 0
+		var silent := 0
+		for i in range(0, w.data.size(), 2):
+			var v := absi(w.data.decode_s16(i))
+			peak = maxi(peak, v)
+			if v < 200:
+				silent += 1
+		var want := [0.3, 0.5] if kind == Car.HONK_DOUBLE else [0.6, 1.0]
+		t._check(secs > want[0] and secs < want[1], "the horn sound %d lasts %.2f s" % [kind, secs])
+		t._check(peak > 8000 and peak <= 32000, "the horn sound %d is audible and doesn't clip (peak %d)" % [kind, peak])
+		if kind == Car.HONK_DOUBLE:
+			t._check(silent > w.mix_rate * 0.05, "the double beep has a gap between its beeps")
+		t._check(Car.horn_stream(kind) == w, "the horn sound %d is made once and shared" % kind)
+
+	# ---- brake lights and blinkers, as plain rules
+	t._check(Car.brake_lit(0.0, Car.CRUISE), "slowing for something ahead lights the brakes")
+	t._check(Car.brake_lit(0.0, 0.0), "waiting at a stop keeps the brakes lit")
+	t._check(Car.brake_lit(Car.TURN_SPEED, Car.CRUISE), "slowing for a turn lights the brakes")
+	t._check(not Car.brake_lit(Car.CRUISE, Car.CRUISE), "cruising, no brake lights")
+	t._check(not Car.brake_lit(Car.CRUISE, 2.0), "speeding up, no brake lights")
+	t._check(Car.turn_side(Vector2(1, 0), Vector2(0, 1)) == 1, "heading +x and turning to +z is a right turn (the right-hand lane is on +z)")
+	t._check(Car.turn_side(Vector2(1, 0), Vector2(0, -1)) == -1, "heading +x and turning to -z is a left turn")
+	t._check(Car.turn_side(Vector2(0, 1), Vector2(-1, 0)) == 1 and Car.turn_side(Vector2(0, 1), Vector2(1, 0)) == -1, "turns read the same on another heading")
+	t._check(Car.turn_side(Vector2(1, 0), Vector2(1, 0.15)) == 0, "a slight bend onto the next street is not a turn")
+	t._check(Car.blink_on(0.0) and not Car.blink_on(Car.BLINK * 0.8) and Car.blink_on(Car.BLINK * 1.1), "the blinker flashes on and off")
+	var was_lit: float = Car.lit
+	var mats := Car.light_materials()
+	t._check(mats.size() == 5, "brake and blinker materials join the shared car lights")
+	Car.lights_on(0.0)
+	var day_e: float = mats[3].emission_energy_multiplier
+	Car.lights_on(1.0)
+	var night_e: float = mats[3].emission_energy_multiplier
+	t._check(day_e > 0.0 and night_e > day_e * 2.0, "brake lights glow a little by day (%.1f) and clearly at night (%.1f)" % [day_e, night_e])
+	Car.lights_on(was_lit)
+
+	# ---- a car held up by the player: brakes, waits, honks once, then drives off
+	var a := {"pts": PackedVector2Array([Vector2(0, 0), Vector2(200, 0)]), "w": 10.0}
+	var car := _car(t, [a], a, 0, 1)
+	car._t = 20.0
+	car._apply()
+	var player := Node3D.new()
+	t.root.add_child(player)
+	player.global_position = car.global_position + Vector3(6.0, 0, 0)
+	car.player = player
+	var dt := 1.0 / 60.0
+	var lit_while_slowing := false
+	for i in 30:
+		car._physics_process(dt)
+		lit_while_slowing = lit_while_slowing or (car.braking and car.brake_mesh.visible)
+	t._check(lit_while_slowing, "the brake lights come on as the car slows for the player")
+	t._check(car.honks == 0, "no honk yet, half a second in")
+	for i in 90:
+		car._physics_process(dt)
+	t._check(car._speed < 0.1 and car.braking and car.brake_mesh.visible, "stopped for the player, brake lights on (speed %.1f)" % car._speed)
+	t._check(car.honks == 1, "about a second of being held up gets one honk (%d)" % car.honks)
+	for i in 120:
+		car._physics_process(dt)
+	t._check(car.honks == 1, "and not another straight away (%d)" % car.honks)
+	player.global_position = car.global_position + Vector3(0, 0, 8.0)  # step aside
+	for i in 180:
+		car._physics_process(dt)
+	t._check(car._speed > Car.CRUISE * 0.9 and not car.braking and not car.brake_mesh.visible, "the way clear, it drives off with the brake lights off (speed %.1f)" % car._speed)
+	t._check(car.brake_mesh.get_parent() == car and car.brake_mesh.get_active_material(0) == mats[3], "the brake lights use the shared material, none of their own")
+	car.free()
+	player.free()
+
+	# ---- turning at a corner: the blinker on the right side, a couple of seconds early
+	for want in [1, -1]:
+		var main := {"pts": PackedVector2Array([Vector2(0, 0), Vector2(60, 0)]), "w": 10.0}
+		var side := {"pts": PackedVector2Array([Vector2(60, 0), Vector2(60, 60.0 * want)]), "w": 10.0}
+		var c := _car(t, [main, side], main, 0, 1)
+		c._t = 20.0
+		c._apply()
+		var first_on := -1.0
+		var slowest := Car.CRUISE
+		var shown := {-1: false, 1: false}
+		var turned_at := -1.0
+		var off_after := -1.0
+		var braked := false
+		for i in 60 * 8:
+			c._physics_process(dt)
+			var now := (i + 1) * dt
+			if c.signal_side != 0 and first_on < 0.0:
+				first_on = now
+			if turned_at < 0.0:
+				slowest = minf(slowest, c._speed)
+				braked = braked or c.braking
+				shown[-1] = shown[-1] or c.blinker_meshes[0].visible
+				shown[1] = shown[1] or c.blinker_meshes[1].visible
+				if c.path == side.pts:
+					turned_at = now
+			elif off_after < 0.0 and c.signal_side == 0:
+				off_after = now - turned_at
+		var name := "right" if want == 1 else "left"
+		t._check(turned_at > 0.0, "the car turns %s at the corner" % name)
+		var lead := turned_at - first_on
+		t._check(first_on > 0.0 and lead > 1.5 and lead < 3.5, "the %s blinker comes on %.1f s before the turn" % [name, lead])
+		t._check(shown[want] and not shown[-want], "only the %s blinker flashes" % name)
+		t._check(c.signal_side == 0 or off_after > 0.0, "the blinker goes off after the turn")
+		t._check(off_after > 0.0 and off_after < 1.5, "soon after the turn (%.1f s)" % off_after)
+		t._check(slowest <= Car.TURN_SPEED + 0.5 and braked, "it brakes down to turning speed (%.1f m/s)" % slowest)
+		c.free()
+
+	# A straight carry-on onto the next way is not a turn: no blinker.
+	var w1 := {"pts": PackedVector2Array([Vector2(0, 0), Vector2(60, 0)]), "w": 10.0}
+	var w2 := {"pts": PackedVector2Array([Vector2(60, 0), Vector2(120, 2)]), "w": 10.0}
+	var sc := _car(t, [w1, w2], w1, 0, 1)
+	sc._t = 30.0
+	var blinked := false
+	for i in 60 * 5:
+		sc._physics_process(dt)
+		blinked = blinked or sc.signal_side != 0
+	t._check(sc.path == w2.pts and not blinked, "carrying straight on to the next way, no blinker")
+	sc.free()
+	await t.process_frame
+	t._finished.append(GROUP)
