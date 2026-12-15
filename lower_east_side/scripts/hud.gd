@@ -9,6 +9,16 @@ const PERFECT_WIDTH := 16.0
 const ASSIST_SPEED := 0.65  # card game assist: needle at 65% speed...
 const ASSIST_ZONE := 1.4  # ...and a zone 40% wider
 const TIMING_TEXT := "Press %s with the card in the zone. Between the ticks pays more."  # fits the 500 px bar
+const INFO_MAX := 900.0  # the goal, controls and credits block, at most this wide...
+const INFO_MIN := 320.0
+const RIGHT_COLUMN := 260.0  # ...and clear of the cash and heat column, this wide on the right
+const INFO_GAP := 24.0
+
+## How wide the info block can be in a window this many UI pixels wide: its full
+## width in the base layout, narrower (wrapping its lines) in a small window, so
+## it never runs under the cash and heat.
+static func info_width(view_width: float) -> float:
+	return clampf(view_width - RIGHT_COLUMN - INFO_GAP - 16.0, INFO_MIN, INFO_MAX)
 
 var cash_label: Label
 var heat_bar: ProgressBar
@@ -77,7 +87,9 @@ func _ready() -> void:
 
 	info_label = _label(16, Color(0.9, 0.9, 0.85))
 	info_label.position = Vector2(16, 12)
-	info_label.size = Vector2(900, 120)
+	info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fit_info()
+	get_viewport().size_changed.connect(_fit_info)
 
 	toast_box = VBoxContainer.new()
 	_anchor(toast_box, Control.PRESET_BOTTOM_LEFT, Vector2(16, -260), Vector2(600, 240))
@@ -294,6 +306,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _timing and event.is_action_pressed("interact"):
 		get_viewport().set_input_as_handled()
 		resolve_timing()
+
+func _fit_info() -> void:
+	info_label.size = Vector2(info_width(get_viewport().get_visible_rect().size.x), 0)  # height grows with the lines
+
+## Where the info block ends, in UI pixels from the top, or 0 once it has faded.
+func info_bottom() -> float:
+	if info_label.modulate.a <= 0.01 or info_label.text == "":
+		return 0.0
+	return info_label.position.y + info_label.get_combined_minimum_size().y
 
 func set_info(text: String) -> void:
 	_info_text = text
