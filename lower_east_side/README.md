@@ -35,6 +35,7 @@ From that data the game generates:
 ## Debug options
 
 - `godot --path . -- --autotest` runs a scripted pass through the whole loop, checks each step, and exits with code 1 if any check fails. Unit tests: `godot --headless --path . --script res://tests/run_tests.gd`.
+- A failed autotest or continue check ends its log with one `AUTOTEST FAIL` line per failure. Script errors during the run count as failures, and a run still going after 240 s fails with the last step it reached, so a non-zero exit always says why.
 - `godot --path . -- --continue-check` buys the bodega, saves to a scratch file, restarts the scene from that save and checks the bodega, the laundromat, the pizzeria, their registers, cash, carried goods and heat come back the same. CI runs it after the autotest.
 - `godot --path . -- --screenshot=out.png` saves a frame and quits. Add `--pose=cards` to frame the card game, `--pose=traffic` to frame a moving car, `--pose=edge` to look out over the east map edge, or `--pose=wall` to stand by a facade with the camera arm grazing it. `--pose=witness` breaks into a car beside a walker and catches them running off.
 - Add `--pose=street` to stand on the same sidewalk every run, or `--pose=lamp` to look at a street lamp, and `--time=day`, `--time=dusk` or `--time=night` to set the clock. `--bench` prints the average frame time, GPU time and draw calls over 300 frames, then quits.

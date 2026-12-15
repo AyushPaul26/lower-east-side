@@ -63,12 +63,20 @@ func _initialize() -> void:
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
 	print("TESTS %d passed, %d failed" % [_passed, _failed])
+	# Sounds the tests started (a break-in, a sale) would still hold their streams at
+	# exit, which the engine reports as leaks: stop them and let the audio thread let go.
+	for p in root.find_children("*", "AudioStreamPlayer", true, false):
+		p.stop()
+		p.queue_free()
+	await create_timer(0.1).timeout
 	quit(1 if _failed > 0 else 0)
 
 ## More test groups live in their own files, res://tests/test_*.gd, so new work
 ## doesn't have to edit this one. Each file has `const GROUP := "name"` and
 ## `static func run(t: SceneTree) -> void` (it may await): it checks with
 ## t._check(ok, what) and ends with t._finished.append(GROUP).
+## A file that doesn't parse, has no run(), stops on a script error or never
+## finishes fails the run with its name, and the files after it still run.
 func _run_test_files() -> void:
 	var files := Array(DirAccess.get_files_at("res://tests"))
 	files.sort()
@@ -76,10 +84,33 @@ func _run_test_files() -> void:
 		f = f.trim_suffix(".remap")
 		if not (f.begins_with("test_") and f.ends_with(".gd")):
 			continue
-		var s: GDScript = load("res://tests/" + f)
+		var s = load("res://tests/" + f)
+		var ok: bool = s is GDScript and s.can_instantiate() \
+			and s.get_script_method_list().any(func(m): return m.name == "run")
+		_check(ok, "tests/%s loads and has a run(t) function" % f)
+		if not ok:
+			continue
 		var group: String = s.get("GROUP") if s.get("GROUP") != null else f
-		await s.run(self)
+		var ended := await _run_file(s)
+		_check(ended, "tests/%s finished within %d s" % [f, FILE_TIMEOUT])
 		_check(group in _finished, "test group '%s' (%s) ran to the end" % [group, f])
+
+## How long one test file may take. A coroutine stopped by a script error after an
+## await never returns, so without this the whole run would hang there.
+const FILE_TIMEOUT := 120
+
+## Runs one test file's run(t) and returns whether it returned in time.
+func _run_file(s: GDScript) -> bool:
+	var state := {"done": false}
+	var go := func():
+		await s.run(self)
+		state.done = true
+	go.call()
+	var waited := 0.0
+	while not state.done and waited < FILE_TIMEOUT:
+		await create_timer(0.1).timeout
+		waited += 0.1
+	return state.done
 
 func _check(ok: bool, what: String) -> void:
 	if ok:
