@@ -58,11 +58,28 @@ func _initialize() -> void:
 	await _test_movement_feel()
 	await _test_witnesses()
 	_test_street_lights()
+	await _run_test_files()
 	# A script error aborts a test function without failing a check; catch that here.
 	for g in GROUPS:
 		_check(g in _finished, "test group '%s' ran to the end" % g)
 	print("TESTS %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
+
+## More test groups live in their own files, res://tests/test_*.gd, so new work
+## doesn't have to edit this one. Each file has `const GROUP := "name"` and
+## `static func run(t: SceneTree) -> void` (it may await): it checks with
+## t._check(ok, what) and ends with t._finished.append(GROUP).
+func _run_test_files() -> void:
+	var files := Array(DirAccess.get_files_at("res://tests"))
+	files.sort()
+	for f: String in files:
+		f = f.trim_suffix(".remap")
+		if not (f.begins_with("test_") and f.ends_with(".gd")):
+			continue
+		var s: GDScript = load("res://tests/" + f)
+		var group: String = s.get("GROUP") if s.get("GROUP") != null else f
+		await s.run(self)
+		_check(group in _finished, "test group '%s' (%s) ran to the end" % [group, f])
 
 func _check(ok: bool, what: String) -> void:
 	if ok:
