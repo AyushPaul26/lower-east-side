@@ -1,0 +1,231 @@
+extends Node3D
+## Rain showers: now and then a 1-2 minute shower fades in and out. Streaks fall
+## around the camera, the light and sky go greyer, the streets turn dark and glossy
+## (the `wetness` uniform in street.gdshader) and dry off slowly afterwards, and a
+## rain hiss loops. Atmosphere only: no gameplay rule reads it.
+##
+## The schedule comes from GameState.elapsed and run_seed, so a continued run gets the
+## same weather at the same hour. It runs after day_night.gd each frame (process_priority)
+## and scales what that script just set, so the day and night looks stay its own.
+
+const DayNight := preload("res://scripts/day_night.gd")
+
+const PERIOD := 210.0  # seconds: one shower somewhere in each slot of this length
+const MIN_LENGTH := 60.0
+const MAX_LENGTH := 120.0
+const MARGIN := 20.0  # dry seconds kept at both ends of a slot, so showers never touch
+const FADE := 15.0  # seconds to fade a shower in, and out
+const WET_RISE := 20.0  # seconds for the streets to soak through at full rain
+const DRY_TIME := 90.0  # seconds for soaked streets to dry once the rain stops
+const MAX_DROPS := 800  # the particle cap; light rain shows a share of it
+const MIX_RATE := 22050.0
+const RAIN_VOLUME := 0.35  # linear volume of the hiss at full rain
+const RAIN_GREY := Color(0.58, 0.6, 0.64)  # fog colour of a grey day
+const RAIN_GREY_NIGHT := Color(0.1, 0.11, 0.13)
+
+var sun: DirectionalLight3D
+var env: Environment
+var street_materials: Array = []  # ShaderMaterials using street.gdshader
+var forced := -1.0  # 0..1 holds the rain at that strength (--rain); below 0 follows the schedule
+var rain := 0.0  # current strength, 0..1
+var wetness := 0.0  # how wet the streets are, 0..1; lags behind the rain
+var sound_on := false  # whether the rain hiss should be heard now
+
+var _base := {}
+var _drops: GPUParticles3D
+var _drop_mat: ShaderMaterial
+var _player: AudioStreamPlayer
+var _playback: AudioStreamGeneratorPlayback
+var _noise := {"rng": RandomNumberGenerator.new()}
+
+# ---------------------------------------------------------------- plain functions
+
+## The shower in slot k of a run ({"start", "length", "strength"}), or {} for none.
+## Slot 0 has none, so every run starts dry.
+static func shower(k: int, run_seed: int) -> Dictionary:
+	if k < 1:
+		return {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([run_seed, k, "rain"])
+	var length := rng.randf_range(MIN_LENGTH, MAX_LENGTH)
+	var start := k * PERIOD + rng.randf_range(MARGIN, PERIOD - length - MARGIN)
+	return {"start": start, "length": length, "strength": rng.randf_range(0.6, 1.0)}
+
+## 0 outside a shower, rising to 1 over FADE seconds after it starts and falling
+## to 0 over the FADE seconds before it ends.
+static func envelope(since_start: float, length: float) -> float:
+	if since_start <= 0.0 or since_start >= length:
+		return 0.0
+	return smoothstep(0.0, FADE, since_start) * smoothstep(0.0, FADE, length - since_start)
+
+## Rain strength from 0 (dry) to 1 at a moment of play.
+static func intensity(elapsed: float, run_seed: int) -> float:
+	var s := shower(floori(elapsed / PERIOD), run_seed)
+	if s.is_empty():
+		return 0.0
+	return envelope(elapsed - s.start, s.length) * s.strength
+
+## Street wetness after `delta` seconds: soaks up toward the rain quickly, dries slowly.
+static func wetness_step(wet: float, rain_now: float, delta: float) -> float:
+	if rain_now > wet:
+		return minf(rain_now, wet + delta / WET_RISE)
+	return maxf(rain_now, wet - delta / DRY_TIME)
+
+## The look for a rain strength r, darkness d (day_night.gd: 0 day, 1 night) and
+## street wetness. Multipliers apply on top of what day_night.gd set this frame.
+static func look(r: float, d: float, wet: float) -> Dictionary:
+	r = clampf(r, 0.0, 1.0)
+	d = clampf(d, 0.0, 1.0)
+	return {
+		"sun": 1.0 - 0.6 * r,  # clouds over the sun (or the moon)
+		"sun_grey": 0.5 * r,  # share of grey in the sunlight
+		"ambient": 1.0 - 0.15 * r,
+		"sky": 1.0 - 0.35 * r,
+		"fog_color": RAIN_GREY.lerp(RAIN_GREY_NIGHT, d),
+		"fog_mix": 0.7 * r,
+		"fog_density": 1.0 + 4.0 * r,  # times the scene's own
+		"fog_sky": 0.55 * r,  # added to how much fog greys the sky
+		"saturation": 1.0 - 0.25 * r,
+		"wetness": clampf(wet, 0.0, 1.0),
+		"reflect": wet > 0.3,  # screen-space reflections on the wet streets
+		"drops": r,  # share of MAX_DROPS shown
+		"streak": lerpf(0.4, 0.22, d) * minf(1.0, r * 2.0),  # streak opacity
+		"streak_light": lerpf(1.0, 0.3, d),  # streaks catch less light at night
+		"volume": RAIN_VOLUME * r,
+	}
+
+## n stereo frames of rain: a soft low hiss plus a brighter high one and the odd
+## close drop. `state` keeps the filters between calls.
+static func noise_frames(state: Dictionary, n: int) -> PackedVector2Array:
+	var rng: RandomNumberGenerator = state.rng
+	var out := PackedVector2Array()
+	out.resize(n)
+	var lo: Vector2 = state.get("lo", Vector2.ZERO)
+	var lo2: Vector2 = state.get("lo2", Vector2.ZERO)
+	var drop: float = state.get("drop", 0.0)
+	for i in n:
+		var w := Vector2(rng.randf() * 2.0 - 1.0, rng.randf() * 2.0 - 1.0)
+		lo += (w - lo) * 0.3
+		lo2 += (lo - lo2) * 0.08
+		if rng.randf() < 0.0015:
+			drop = rng.randf_range(0.3, 0.8)
+		drop *= 0.985
+		var s := (lo - lo2 * 0.6) * 0.75 + (w - lo) * 0.12 + w * drop * 0.25
+		out[i] = s.clamp(Vector2(-1, -1), Vector2(1, 1))
+	state.lo = lo
+	state.lo2 = lo2
+	state.drop = drop
+	return out
+
+# ---------------------------------------------------------------- node
+
+func setup(sun_light: DirectionalLight3D, environment: Environment, streets: Array) -> void:
+	sun = sun_light
+	env = environment
+	street_materials = streets
+	if env:
+		_base = {"fog_density": env.fog_density, "fog_sky": env.fog_sky_affect,
+			"adjust": env.adjustment_enabled, "saturation": env.adjustment_saturation,
+			"ssr": env.ssr_enabled}
+
+func _ready() -> void:
+	name = "Weather"
+	process_priority = 10  # after day_night.gd, whose values it scales
+	_noise.rng.randomize()
+	_drops = GPUParticles3D.new()
+	_drops.name = "Rain"
+	_drops.amount = MAX_DROPS
+	_drops.amount_ratio = 0.0
+	_drops.lifetime = 0.85
+	_drops.local_coords = false
+	_drops.emitting = false
+	_drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_drops.visibility_aabb = AABB(Vector3(-20, -26, -20), Vector3(40, 30, 40))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(16, 0.5, 16)
+	pm.direction = Vector3.DOWN
+	pm.spread = 2.0
+	pm.initial_velocity_min = 22.0
+	pm.initial_velocity_max = 26.0
+	pm.gravity = Vector3.ZERO
+	_drops.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.025, 0.75)
+	_drop_mat = ShaderMaterial.new()
+	_drop_mat.shader = load("res://shaders/rain.gdshader")
+	quad.material = _drop_mat
+	_drops.draw_pass_1 = quad
+	add_child(_drops)
+	var gen := AudioStreamGenerator.new()
+	gen.mix_rate = MIX_RATE
+	gen.buffer_length = 0.25
+	_player = AudioStreamPlayer.new()
+	_player.name = "RainSound"
+	_player.stream = gen
+	add_child(_player)
+
+func _process(delta: float) -> void:
+	rain = forced if forced >= 0.0 else intensity(GameState.elapsed, GameState.run_seed)
+	wetness = wetness_step(wetness, rain, delta) if forced < 0.0 else rain
+	apply(look(rain, DayNight.darkness(GameState.elapsed), wetness))
+	_follow_camera()
+	_feed_sound(rain)
+
+## Sets the lights, fog, streets, streaks and sound from a look() result.
+func apply(l: Dictionary) -> void:
+	if sun:
+		sun.light_energy *= l.sun
+		sun.light_color = sun.light_color.lerp(Color(0.8, 0.82, 0.86), l.sun_grey)
+	if env:
+		env.ambient_light_energy *= l.ambient
+		env.background_energy_multiplier *= l.sky
+		env.fog_light_color = env.fog_light_color.lerp(l.fog_color, l.fog_mix)
+		env.fog_density = _base.get("fog_density", env.fog_density) * l.fog_density
+		env.fog_sky_affect = minf(1.0, _base.get("fog_sky", 0.0) + l.fog_sky)
+		# Screen-space reflections only while the streets are wet: lamps, windows and
+		# headlights shine back off the puddles.
+		env.ssr_enabled = l.reflect or _base.get("ssr", false)
+		var greyed: bool = l.saturation < 0.999
+		env.adjustment_enabled = greyed or _base.get("adjust", false)
+		env.adjustment_saturation = _base.get("saturation", 1.0) * l.saturation
+		if env.sky and env.sky.sky_material:
+			var sm := env.sky.sky_material
+			for prop in ["energy_multiplier", "sky_energy_multiplier"]:  # panorama, procedural
+				if prop in sm:
+					sm.set(prop, sm.get(prop) * l.sky)
+					break
+	for m in street_materials:
+		(m as ShaderMaterial).set_shader_parameter("wetness", l.wetness)
+	if _drops:
+		_drops.emitting = l.drops > 0.001
+		_drops.amount_ratio = l.drops
+		_drop_mat.set_shader_parameter("opacity", l.streak)
+		_drop_mat.set_shader_parameter("light", l.streak_light)
+	sound_on = l.volume > 0.001
+	if _player:
+		if sound_on:
+			_player.volume_db = linear_to_db(l.volume)
+			# Headless runs have no audio to hear, and a stopped stream would linger at exit.
+			if not _player.playing and DisplayServer.get_name() != "headless":
+				_player.play()
+				_playback = _player.get_stream_playback()
+		elif _player.playing:
+			_player.stop()
+			_playback = null
+
+## Keeps the streaks falling in a box above and just ahead of the camera.
+func _follow_camera() -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or _drops == null:
+		return
+	var ahead := -cam.global_transform.basis.z
+	ahead.y = 0.0
+	_drops.global_position = cam.global_position + ahead.normalized() * 8.0 + Vector3(0, 12, 0)
+
+func _feed_sound(_r: float) -> void:
+	if _playback == null:
+		return
+	var n := _playback.get_frames_available()
+	if n > 0:
+		_playback.push_buffer(noise_frames(_noise, n))

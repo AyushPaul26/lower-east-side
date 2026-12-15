@@ -30,6 +30,7 @@ var traffic_paths: Array = []  # [{pts: PackedVector2Array, w: float}] for driva
 var spawn_candidates: Array[Vector2] = []  # points on wide streets, for the player start
 var bmin := Vector2(INF, INF)  # extent of the mapped buildings
 var bmax := Vector2(-INF, -INF)
+var street_materials: Array[ShaderMaterial] = []  # streets and ground, for weather.gd's wetness
 
 var _lat0 := (BBOX.south + BBOX.north) * 0.5
 var _lon0 := (BBOX.west + BBOX.east) * 0.5
@@ -96,7 +97,9 @@ func build(data: Dictionary, city: Node3D) -> void:
 	_add_backdrop(bst)
 	_add_ground()
 	_add_mesh(bst.commit(), Art.facade_material(), true, "Buildings")
-	_add_mesh(rst.commit(), Art.street_material(true), false, "Roads")
+	var street_mat := Art.street_material(true)
+	street_materials.append(street_mat)
+	_add_mesh(rst.commit(), street_mat, false, "Roads")
 
 ## A way's points in local metres, or an empty array if any point lacks a numeric lat and lon.
 func _way_points(geometry) -> PackedVector2Array:
@@ -268,6 +271,7 @@ func _add_ground() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = size
 	plane.material = Art.street_material(false)  # sidewalk concrete everywhere off-street
+	street_materials.append(plane.material)
 	mi.mesh = plane
 	mi.name = "Ground"
 	_city.add_child(mi)
