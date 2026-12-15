@@ -87,6 +87,7 @@ static func look(r: float, d: float, wet: float) -> Dictionary:
 		"fog_sky": 0.55 * r,  # added to how much fog greys the sky
 		"saturation": 1.0 - 0.25 * r,
 		"wetness": clampf(wet, 0.0, 1.0),
+		"reflect": wet > 0.3,  # screen-space reflections on the wet streets
 		"drops": r,  # share of MAX_DROPS shown
 		"streak": lerpf(0.4, 0.22, d) * minf(1.0, r * 2.0),  # streak opacity
 		"streak_light": lerpf(1.0, 0.3, d),  # streaks catch less light at night
@@ -124,7 +125,8 @@ func setup(sun_light: DirectionalLight3D, environment: Environment, streets: Arr
 	street_materials = streets
 	if env:
 		_base = {"fog_density": env.fog_density, "fog_sky": env.fog_sky_affect,
-			"adjust": env.adjustment_enabled, "saturation": env.adjustment_saturation}
+			"adjust": env.adjustment_enabled, "saturation": env.adjustment_saturation,
+			"ssr": env.ssr_enabled}
 
 func _ready() -> void:
 	name = "Weather"
@@ -181,6 +183,9 @@ func apply(l: Dictionary) -> void:
 		env.fog_light_color = env.fog_light_color.lerp(l.fog_color, l.fog_mix)
 		env.fog_density = _base.get("fog_density", env.fog_density) * l.fog_density
 		env.fog_sky_affect = minf(1.0, _base.get("fog_sky", 0.0) + l.fog_sky)
+		# Screen-space reflections only while the streets are wet: lamps, windows and
+		# headlights shine back off the puddles.
+		env.ssr_enabled = l.reflect or _base.get("ssr", false)
 		var greyed: bool = l.saturation < 0.999
 		env.adjustment_enabled = greyed or _base.get("adjust", false)
 		env.adjustment_saturation = _base.get("saturation", 1.0) * l.saturation

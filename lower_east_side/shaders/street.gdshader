@@ -63,10 +63,11 @@ void fragment() {
 			puddle *= smoothstep(0.3, 0.9, wetness);
 			c *= mix(1.0, 0.5, wetness);
 			c *= 1.0 - 0.25 * puddle;
-			rough = mix(mix(rough, 0.3, wetness), 0.05, puddle);
+			rough = mix(mix(rough, 0.22, wetness), 0.03, puddle);
 		}
 		ALBEDO = c;
 		ROUGHNESS = rough;
+		SPECULAR = mix(0.5, 0.9, wetness);
 	} else {
 		vec3 c = vec3(0.32, 0.31, 0.29);
 		if (has_concrete) {

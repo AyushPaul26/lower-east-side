@@ -73,7 +73,9 @@ static func _look(t: SceneTree) -> void:
 	var dry := Weather.look(0.0, 0.0, 0.0)
 	t._check(dry.sun == 1.0 and dry.ambient == 1.0 and dry.sky == 1.0 and dry.fog_density == 1.0
 		and dry.fog_mix == 0.0 and dry.fog_sky == 0.0 and dry.saturation == 1.0 and dry.wetness == 0.0
-		and dry.drops == 0.0 and dry.streak == 0.0 and dry.volume == 0.0, "dry weather changes nothing")
+		and dry.drops == 0.0 and dry.streak == 0.0 and dry.volume == 0.0 and not dry.reflect,
+		"dry weather changes nothing")
+	t._check(Weather.look(0.0, 0.0, 0.8).reflect, "streets still wet after a shower keep their reflections")
 	var day := Weather.look(1.0, 0.0, 1.0)
 	var night := Weather.look(1.0, 1.0, 1.0)
 	t._check(day.sun < 1.0 and day.sky < 1.0 and day.fog_density > 1.0 and day.saturation < 1.0,
@@ -130,6 +132,7 @@ static func _node(t: SceneTree) -> void:
 	t._check(env.fog_density > 0.001 and env.fog_density <= 0.001 * Weather.look(1.0, 0.0, 1.0).fog_density + 1e-6,
 		"rain thickens the fog from the scene's own, without piling up frame on frame")
 	t._check(env.fog_sky_affect > 0.25 and env.adjustment_enabled, "the sky greys and colour drains a little")
+	t._check(env.ssr_enabled, "wet streets reflect")
 	var rain := w.get_node_or_null("Rain") as GPUParticles3D
 	t._check(rain != null and rain.emitting and rain.amount <= Weather.MAX_DROPS, "rain streaks fall, capped")
 	var snd := w.get_node_or_null("RainSound") as AudioStreamPlayer
@@ -138,7 +141,7 @@ static func _node(t: SceneTree) -> void:
 	w.forced = 0.0
 	await t.process_frame
 	t._check(is_equal_approx(env.fog_density, 0.001) and is_equal_approx(env.fog_sky_affect, 0.25)
-		and not env.adjustment_enabled, "dry weather puts the fog and colour back")
+		and not env.adjustment_enabled and not env.ssr_enabled, "dry weather puts the fog, colour and reflections back")
 	t._check(not rain.emitting and not w.sound_on and not snd.playing, "streaks and sound stop when it is dry")
 	t._check(street.get_shader_parameter("wetness") == 0.0, "held dry, the streets are dry")
 	w.free()
