@@ -4,7 +4,8 @@ extends Node3D
 ## while the player stands in the way, and moves to a street near the player when
 ## left far behind. A break-in or a chase close by sends them running along the
 ## sidewalk, away from the trouble, for a few seconds; one who saw a break-in from
-## close by is a witness and adds a little heat. No collisions.
+## close by is a witness and adds a little heat. Each carries a wallet the player
+## can lift from behind (pickpocket.gd). No collisions.
 
 const SPEED := 1.4  # m/s, a stroll
 const CURB := 1.8  # metres outside the roadway edge
@@ -38,14 +39,17 @@ var _anim := -1.0  # speed scale of the current animation; -1 = idle
 var _flee := 0.0  # seconds of running left
 var _chase_t := 0.0
 var _respawn_t := 0.0
+var pickpocket: Area3D  # pickpocket.gd: lift this walker's wallet with E
 
-## Sends every walker within SCARE_DIST of at running, and returns how many were
-## within WITNESS_DIST: those saw it.
-static func react_to_crime(tree: SceneTree, at: Vector3) -> int:
+## Sends every walker within scare_dist of at running, and returns how many were
+## within WITNESS_DIST: those saw it. skip (a pickpocket's victim) is left out.
+static func react_to_crime(tree: SceneTree, at: Vector3, scare_dist := SCARE_DIST, skip: Node = null) -> int:
 	var seen := 0
 	for w in tree.get_nodes_in_group("pedestrians"):
+		if w == skip:
+			continue
 		var d := Vector2(w.position.x - at.x, w.position.z - at.z).length()
-		if d <= SCARE_DIST:
+		if d <= scare_dist:
 			w.scare(at)
 			if d <= WITNESS_DIST:
 				seen += 1
@@ -85,6 +89,9 @@ func _ready() -> void:
 	if _model:
 		add_child(_model)
 		Art.animate(_model, false)
+	pickpocket = load("res://scripts/pickpocket.gd").new()
+	pickpocket.victim = self
+	add_child(pickpocket)
 
 func start(pts: PackedVector2Array, hw: float, seg: int, s: float, dir: int, t := -1.0) -> void:
 	path = pts
