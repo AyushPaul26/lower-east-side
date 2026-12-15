@@ -110,6 +110,9 @@ static func _shader(t: SceneTree) -> void:
 	var src := FileAccess.get_file_as_string("res://shaders/street.gdshader")
 	t._check("uniform float wetness" in src, "street.gdshader has a wetness uniform")
 	t._check(ResourceLoader.exists("res://shaders/rain.gdshader"), "the rain streak shader exists")
+	var rain_src := FileAccess.get_file_as_string("res://shaders/rain.gdshader")
+	t._check("near_fade" in rain_src and "NEAR_CLEAR = 1.5" in rain_src,
+		"streaks fade out within 1.5 m of the camera, so none draws as a bar across the lens")
 
 static func _node(t: SceneTree) -> void:
 	var env := Environment.new()
