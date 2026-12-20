@@ -124,17 +124,19 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 
 - **591 buildings** are extruded from their real footprints, at their mapped height, or 4 to 6 floors when the height isn't mapped.
 - **Streets** are laid at their real widths, with lane markings, and a ring of backdrop blocks closes off the edge of the map.
-- **Gameplay is placed by searching the map**, not by hand. The bodega, laundromat, pizzeria, card table, dice stoop and fence go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
+- **Gameplay is placed by searching the map**, not by hand. The bodega, laundromat, pizzeria, card table, dice stoop, fence and courier go on open sidewalk at the building line, cars park at the curb, and corner signs go where there's room for the plate.
 - **Rain showers** roll in every few minutes and last a minute or two. The sky goes grey, the streets turn wet and glossy and reflect the street lamps and shop windows, rings spread on the puddles, and the rain hisses. The sky greys a little before a shower and clears a little after. Walkers hurry, and about half of them put up an umbrella. It's only atmosphere: nothing about the game changes in the rain.
 - **Traffic** honks at you if you stand in its way on the road (never on the sidewalk): a short double beep after about a second, a longer honk if you stay put. Brake lights glow as cars slow, and an amber blinker flashes before a car turns at a corner. The horn is made in code, with no sound files.
 - **Pigeons** peck about in a few flocks on the sidewalks and corners near you. Sprint past or walk into one, let a car drive close, or bring a chase or a crime nearby, and it bursts up and flies off down the street, then lands again somewhere close a little later. There are fewer at night and none in a shower. It's only atmosphere.
-- **Every run is different.** You start on a random sidewalk near the middle of the map, and everything else is placed around you.
+- **One neighbourhood, the same every time.** You start on a sidewalk near the middle of the map and everything else is placed around you, each place found from its own fixed generator, so the bodega is where you left it in every run. The weather, the car alarms, the tag spots and the fence's wanted item still change from run to run.
 
 | Script | Job |
 |---|---|
 | [`main.gd`](lower_east_side/scripts/main.gd) | Loads the map, then places the player, gameplay objects, traffic and pedestrians |
 | [`city_builder.gd`](lower_east_side/scripts/city_builder.gd) | OpenStreetMap data to building and street meshes |
 | [`placement.gd`](lower_east_side/scripts/placement.gd) | Finds curbside and parking spots |
+| [`world/world.gd`](lower_east_side/scripts/world/world.gd) | The fixed world seed and each place's own generator |
+| [`catalog/places.gd`](lower_east_side/scripts/catalog/places.gd) | Every place on the map, in placing order, with where it may go |
 | [`road_grid.gd`](lower_east_side/scripts/road_grid.gd) | Fast "is this on a street?" lookups |
 | [`signs.gd`](lower_east_side/scripts/signs.gd) | Street-corner and shop signs |
 | [`pedestrian.gd`](lower_east_side/scripts/pedestrian.gd) | People strolling the sidewalks, who follow you around the city and run from crime |
@@ -179,17 +181,17 @@ Run every test, screenshot and benchmark through `tools/test.ps1` (PowerShell 7,
 ./tools/test.ps1 -Unit               # or -Autotest [-Runs N], or -Continue
 ./tools/test.ps1 -Screenshot shots/out.png -Pose street -Time dusk [-Rain]
 ./tools/test.ps1 -Bench
-./tools/test.ps1 -Autotest -Runs 1 -Seed 12345   # replay the run layout a failed check printed
+./tools/test.ps1 -Autotest -Runs 1 -Seed 12345   # replay the seed a failed check printed
 ```
 
-Every new run prints the seed its layout came from (`RUN new seed=...`); `-Seed` (or `--seed=N` by hand) builds that same layout again, so a check that failed on one layout can be replayed.
+The map layout is fixed: every place (the start, the businesses, the hustles, the contacts and the parked cars) comes from its own generator on one world seed (`scripts/world/world.gd`), so every run and every player gets the same neighbourhood, and the autotests must all print the same `PLACES` line. Every new run still prints its own seed (`RUN new seed=...`), which decides the weather, the car alarms, the tag spots and the fence's wanted item; `-Seed` (or `--seed=N` by hand) replays those, so a check that failed on one seed can be run again.
 
 Screenshots and `-Bench` need the GPU renderer, so they open a window, but a quiet one: no audio driver, created without focus at 160x90 in a corner, then moved off every screen and grown to 1600x900 by the game before it renders anything you keep (a small corner for a few seconds of loading is all that shows). The game also guards itself: any test, screenshot or bench switch mutes every audio bus, ignores the saved fullscreen setting, never captures the mouse and parks a window off-screen (`scripts/quiet_run.gd`), even when launched by hand.
 
 These are the headless commands the script runs (it also adds `--audio-driver Dummy` and a 300 s timeout); CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1:
 
 ```sh
-# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs, witnesses, street lamps and car lights, rain showers, pickpocketing, walkers in the rain and pickpocket pay, graffiti tags, car horns, brake lights and turn signals, no honking at the sidewalk, pickpocket hints, gates left and the spray hiss, the patrol car, pigeons
+# Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs, witnesses, street lamps and car lights, rain showers, pickpocketing, walkers in the rain and pickpocket pay, graffiti tags, car horns, brake lights and turn signals, no honking at the sidewalk, pickpocket hints, gates left and the spray hiss, the patrol car, pigeons, every place from its own generator on a fixed world
 godot --headless --path lower_east_side --script res://tests/run_tests.gd
 
 # Plays the whole loop (steal, sell, cards, dice, cops, bodega, goal, a package run, a graffiti tag, the patrol car, pigeons) and checks every step

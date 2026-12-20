@@ -6,6 +6,8 @@
 .DESCRIPTION
   With no switch: unit tests, --autotest three times and --continue-check, all with
   --headless --audio-driver Dummy (no window, no sound), stopping at the first failure.
+  The map layout is fixed (scripts/world/world.gd), so every autotest must print the
+  same PLACES line; the script fails if two runs disagree.
 
   -Screenshot and -Bench need the GPU renderer, so they open a window, but a quiet
   one: --audio-driver Dummy, a temporary lower_east_side/override.cfg that creates the
@@ -20,7 +22,7 @@
   ./tools/test.ps1 -Unit
   ./tools/test.ps1 -Autotest -Runs 3
   ./tools/test.ps1 -Continue
-  ./tools/test.ps1 -Autotest -Runs 1 -Seed 12345   # replay the layout a failed run printed
+  ./tools/test.ps1 -Autotest -Runs 1 -Seed 12345   # replay the weather, alarms and fence item a failed run printed
   ./tools/test.ps1 -Screenshot shots/out.png -Pose street -Time dusk [-Rain] [-RainAmount 0.5]
   ./tools/test.ps1 -Bench [-Pose street] [-Time night]
 #>
@@ -46,6 +48,7 @@ $project = Join-Path $repo 'lower_east_side'
 $override = Join-Path $project 'override.cfg'
 $godot = if ($env:GODOT) { $env:GODOT } else { 'godot' }
 $marker = '; written by tools/test.ps1, removed when the run ends'
+$script:placesLines = @()  # every PLACES line the autotests printed, to check the layout never changes
 
 ## Runs Godot with a timeout. Prints the lines matching $Show; on failure, every
 ## FAIL line and the end of the log, then throws.
@@ -72,6 +75,7 @@ function Invoke-Godot([string[]]$GodotArgs, [string]$Label, [string]$Show) {
 		$code = $p.ExitCode
 		$log = @(Get-Content $out) + @(Get-Content $err)
 		$log | Where-Object { $_ -match $Show } | Write-Host
+		$script:placesLines += @($log | Where-Object { $_ -match '^PLACES ' })
 		if ($code -ne 0) {
 			$log | Where-Object { $_ -match '^(AUTOTEST FAIL|FAIL:)' } | Write-Host -ForegroundColor Red
 			$log | Select-Object -Last 40 | Write-Host
@@ -84,7 +88,7 @@ function Invoke-Godot([string[]]$GodotArgs, [string]$Label, [string]$Show) {
 	}
 }
 
-function Invoke-Headless([string[]]$GodotArgs, [string]$Label, [string]$Show = '^(AUTOTEST|CONTINUE_CHECK) (PASSED|FAILED)|^RUN new seed=') {
+function Invoke-Headless([string[]]$GodotArgs, [string]$Label, [string]$Show = '^(AUTOTEST|CONTINUE_CHECK) (PASSED|FAILED)|^RUN new seed=|^PLACES ') {
 	Invoke-Godot (@('--headless', '--audio-driver', 'Dummy', '--path', $project) + $GodotArgs) $Label $Show
 }
 
@@ -115,8 +119,9 @@ function Get-PoseArgs {
 	return $a
 }
 
-## -Seed N replays one run layout: the autotest and continue check print the seed they
-## used ("RUN new seed=...") so a failure can be run again exactly (#96).
+## -Seed N replays one run's seed: the autotest and continue check print the seed they
+## used ("RUN new seed=...") so a failure can be run again with the same weather, car
+## alarms, tag spots and fence item (#96). The map layout is fixed and needs no seed.
 function Get-SeedArgs {
 	if ($Seed -ge 0) { return @("--seed=$Seed") }
 	return @()
@@ -134,6 +139,9 @@ try {
 	if ($Unit -or $all) { Invoke-Headless @('--script', 'res://tests/run_tests.gd') 'unit tests' '^TESTS ' }
 	if ($Autotest -or $all) {
 		for ($i = 1; $i -le $Runs; $i++) { Invoke-Headless (@('--', '--autotest') + (Get-SeedArgs)) "autotest $i/$Runs" }
+		if (@($script:placesLines | Select-Object -Unique).Count -gt 1) {
+			throw "the map layout changed between autotest runs (PLACES lines differ)"
+		}
 	}
 	if ($Continue -or $all) { Invoke-Headless (@('--', '--continue-check') + (Get-SeedArgs)) 'continue check' }
 	if ($Screenshot) {

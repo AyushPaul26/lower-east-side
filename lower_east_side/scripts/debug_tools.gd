@@ -8,7 +8,9 @@ extends Node
 ##          pigeons|pigeons_fly|cop_alert|patrol|patrol_lights   stand somewhere useful for a screenshot
 ##                        (patrol poses are run by cop_director.gd, given the pose by main.gd)
 ##   --rain[=x]           hold a shower of strength x (default 1) for a screenshot or bench
-##   --seed=N             build a new run from seed N (every new run prints its seed)
+##   --seed=N             start a new run with seed N: its weather, car alarms, tag spots
+##                        and the fence's wanted item (every new run prints its seed; the
+##                        map layout is fixed by world.gd and never changes)
 ##   --screenshot=out.png save a frame and quit
 ##   --time=day|dusk|night  set the clock before the screenshot or benchmark
 ##   --bench              after warm-up, average frame time, GPU time and draw calls
@@ -18,6 +20,7 @@ extends Node
 ## read_switches() finds nothing in release builds, so exported games ignore them.
 
 const SaveGame := preload("res://scripts/save_game.gd")
+const PlaceCatalog := preload("res://scripts/catalog/places.gd")
 const CONTINUE_SAVE := "user://_continue_check.json"
 
 ## What the first --continue-check pass saved. A static var outlives the scene
@@ -423,6 +426,17 @@ static func begin_continue_check() -> void:
 	if _continue_expect.is_empty():
 		SaveGame.erase()
 
+## Where every placed thing stands, rounded to centimetres, for comparing two launches.
+static func place_positions(placed: Dictionary) -> Dictionary:
+	var out := {}
+	for key in placed:
+		var v = placed[key]
+		if v is Node3D:
+			out[key] = Vector3(v.global_position).snapped(Vector3.ONE * 0.01)
+		elif v is Array and key == "cars":
+			out[key] = v.map(func(c): return Vector3(c.global_position).snapped(Vector3.ONE * 0.01))
+	return out
+
 func _continue_check() -> void:
 	var biz = _placed.get("bodega")
 	_check(biz != null, "the bodega was placed")
@@ -460,7 +474,7 @@ func _continue_check() -> void:
 		GameState.heat = 0.0  # the tag's heat, witness or not, goes; the 20 below stays under Wanted
 		GameState.add_heat(20.0)  # below Wanted, so no cops come for the restored run
 		get_parent().save_run()
-		_continue_expect = {"pos": biz.global_position, "register": 75, "cash": GameState.cash, "heat": GameState.heat,
+		_continue_expect = {"pos": biz.global_position, "places": place_positions(_placed), "register": 75, "cash": GameState.cash, "heat": GameState.heat,
 			"package": GameState.package.duplicate(), "tag": tag_at, "spots": spots.size(), "cars": cars.size()}
 		print("CONTINUE saved bodega at %s, cash %d" % [biz.global_position, GameState.cash])
 		_check(biz.owned and FileAccess.file_exists(SaveGame.path), "the run with an owned bodega was saved")
@@ -473,6 +487,8 @@ func _continue_check() -> void:
 	var want: Dictionary = _continue_expect
 	print("CONTINUE restored bodega at %s, cash %d" % [biz.global_position, GameState.cash])
 	_check(biz.global_position.is_equal_approx(want.pos), "the bodega is back where it was (%s, saved %s)" % [biz.global_position, want.pos])
+	var now_places := place_positions(_placed)
+	_check(now_places == want.places, "every place is where it was before the restart (%s, saved %s)" % [now_places, want.places])
 	_check(biz.owned and GameState.owned.has(biz.id), "the bodega is still owned")
 	_check(biz.register == want.register, "the register is restored (%d, saved %d)" % [biz.register, want.register])
 	var lm2 = _placed.get("laundromat")
@@ -552,7 +568,14 @@ func _autotest() -> void:
 	var peds := get_tree().get_nodes_in_group("pedestrians")
 	var p0 := peds.map(func(n): return n.global_position)
 	_check(peds.size() == 12, "12 people walk the sidewalks (got %d)" % peds.size())
-	for key in ["bodega", "laundromat", "pizzeria", "cards", "dice", "fence"]:
+	# Every catalog place was placed: the fixed world (world.gd) is chosen so they all fit.
+	var keys := []
+	for spec in PlaceCatalog.ALL:
+		if spec.kind == "cars":
+			_check(_placed.cars.size() == spec.count, "all %d parked cars were placed (got %d)" % [spec.count, _placed.cars.size()])
+		elif spec.kind != "start":
+			keys.append(spec.id)
+	for key in keys:
 		_check(_placed.has(key), "%s was placed" % key)
 		if not _placed.has(key):
 			_finish_autotest()

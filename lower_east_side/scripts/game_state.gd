@@ -34,7 +34,7 @@ var deliveries := 0
 var wallets := 0  # wallets lifted (pickpocket.gd)
 var tags: Array[Vector2] = []  # where the crew's tags are up (graffiti.gd's spots), saved with the run
 var heat_scale := 1.0  # share of a crime's heat that counts; day_night.gd lowers it at night
-var run_seed := 0  # seeds placement, so a continued run puts things back where they were
+var run_seed := 0  # weather, car alarms, tag spots and the fence's wanted item; places come from world.gd
 var _since_crime := 999.0
 var _bust_grace := 0.0
 
@@ -48,6 +48,8 @@ func add_cash(amount: int, reason := "") -> void:
 ## Records a business as owned. Buying one can complete the goal when the
 ## cash left over is already enough, so check it here as well as on income.
 func add_business(id: String) -> void:
+	if id == "":
+		return  # a business that was never configured owns nothing
 	owned[id] = true
 	_check_goal()
 

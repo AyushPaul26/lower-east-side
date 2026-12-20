@@ -44,11 +44,15 @@ func _ready() -> void:
 		add_child(sign)
 
 ## Takes every field from the catalog entry for business_id, so the catalog stays
-## the one place the numbers live. Call before adding the node to the tree.
+## the one place the numbers live. Call before adding the node to the tree. An
+## unknown id is a bug: it is reported and the node is left invalid (see is_valid),
+## with an empty id, so buying it records nothing.
 func configure(business_id: String) -> void:
 	var e := BusinessCatalog.by_id(business_id)
 	if e.is_empty():
-		push_warning("Unknown business id: %s" % business_id)
+		push_error("Unknown business id: %s" % business_id)
+		id = ""
+		business_name = "UNKNOWN"
 		return
 	id = business_id
 	business_name = e.name
@@ -61,6 +65,10 @@ func configure(business_id: String) -> void:
 	board = e.board
 	stand = e.stand
 	sidewalk_sign = e.sidewalk_sign
+
+## False until configure() is given a catalog id.
+func is_valid() -> bool:
+	return id != ""
 
 func prompt(player) -> String:
 	if not owned:

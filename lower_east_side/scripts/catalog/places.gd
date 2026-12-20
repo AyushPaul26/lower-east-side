@@ -1,0 +1,36 @@
+extends RefCounted
+## Every place on the map, as data: where along the streets it may go. main.gd
+## places them in this order, each from its own generator (world.gd), keeping
+## `spacing` metres from everything placed before it.
+##   kind      "start" (the player's first spot), "business" (businesses.gd has the
+##             rest of its data), "hustle", "contact" or "cars" (a row of parked cars)
+##   min_d, max_d  metres from the player's start
+##   spacing   metres from every place before it
+##   gap       metres back from the building line (placement.gd's curb_spot)
+##   min_free  of 8 directions, how many must be clear of walls within 1.2 m
+##   count     cars only: how many to park, each its own place "car_<i>"
+
+const ALL: Array[Dictionary] = [
+	# The start is near the map's middle, then moved to a roomy sidewalk within 40 m.
+	{"id": "start", "kind": "start", "min_d": 0.0, "max_d": 90.0, "spacing": 0.0, "gap": 2.2, "min_free": 6},
+	# Storefronts sit against the building line; the card table and dice need open sidewalk.
+	{"id": "bodega", "kind": "business", "min_d": 15.0, "max_d": 80.0, "spacing": 15.0, "gap": 0.5, "min_free": 3},
+	{"id": "cards", "kind": "hustle", "min_d": 10.0, "max_d": 70.0, "spacing": 15.0, "gap": 2.0, "min_free": 6},
+	{"id": "fence", "kind": "contact", "min_d": 70.0, "max_d": 180.0, "spacing": 20.0, "gap": 0.5, "min_free": 3},
+	{"id": "cars", "kind": "cars", "min_d": 15.0, "max_d": 220.0, "spacing": 22.0, "gap": 0.0, "min_free": 0, "count": 10},
+	{"id": "laundromat", "kind": "business", "min_d": 30.0, "max_d": 160.0, "spacing": 25.0, "gap": 0.5, "min_free": 3},
+	{"id": "dice", "kind": "hustle", "min_d": 20.0, "max_d": 120.0, "spacing": 15.0, "gap": 2.0, "min_free": 6},
+	{"id": "pizzeria", "kind": "business", "min_d": 40.0, "max_d": 170.0, "spacing": 25.0, "gap": 0.5, "min_free": 3},
+	{"id": "courier", "kind": "contact", "min_d": 20.0, "max_d": 140.0, "spacing": 20.0, "gap": 0.8, "min_free": 3},
+]
+
+## The entry for an id, or {} if there is none.
+static func by_id(id: String) -> Dictionary:
+	for p in ALL:
+		if p.id == id:
+			return p
+	return {}
+
+## The place id of parked car i ("car_0", "car_1", ...), each with its own generator.
+static func car_id(i: int) -> String:
+	return "car_%d" % i

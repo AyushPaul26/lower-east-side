@@ -1318,7 +1318,7 @@ func _test_pizzeria() -> void:
 	_check(Waypoint.choose("phone", 9000, three_biz.call(true, pizza_for_sale)) == "fence", "goods still go to the fence first")
 	var state: Node = root.get_node("GameState")
 	var saved_owned: Dictionary = state.owned.duplicate()
-	state.owned = {"BODEGA": true, "PIZZERIA": true}
+	state.owned = {"bodega": true, "pizzeria": true}
 	var results: CanvasLayer = load("res://scripts/results.gd").new()
 	results._build()
 	results.record = false

@@ -14,6 +14,8 @@ extends Node3D
 ## and one script per hustle, business and piece of street life; the README lists them.
 
 const BusinessCatalog := preload("res://scripts/catalog/businesses.gd")
+const PlaceCatalog := preload("res://scripts/catalog/places.gd")
+const World := preload("res://scripts/world/world.gd")
 const OVERPASS_URL := "https://overpass-api.de/api/interpreter"
 const BUNDLED_PATH := "res://data/les.json"
 const CACHE_PATH := "user://les_cache.json"
@@ -34,9 +36,9 @@ var _can_retry := false
 var _saving := false  # off for the autotest and screenshot poses, which need a clean run
 var _saved_businesses := {}  # "bodega"/"laundromat" -> state from the save, applied once placed
 var _saved_item := ""  # goods the player was carrying when the run was saved
-var _seed_switch := -1  # --seed=N: build the new run from this seed, to replay a failure (#96)
+var _seed_switch := -1  # --seed=N: a new run's seed (weather, alarms, the fence's item), to replay a failure (#96)
 var _saved_cars := {}  # car index -> seconds until it can be broken into again (#83)
-var _rng := RandomNumberGenerator.new()  # seeded by the run: spawn point and placement
+var _start_rng: RandomNumberGenerator  # the "start" place's own generator (world.gd)
 var _rain_switch := -1.0  # weather.gd's `forced`: below 0 follows the shower schedule
 
 const CarTarget := preload("res://scripts/car_target.gd")
@@ -135,23 +137,22 @@ static func seed_switch(switches: Dictionary) -> int:
 	var s := str(switches.get("--seed", ""))
 	return int(s) if s.is_valid_int() and int(s) >= 0 else -1
 
-## Continues the saved run if there is one, otherwise starts a new one. Either way
-## the run's seed drives placement (through _rng only, so nothing else that draws
-## random numbers can move things), and a continued run finds the bodega where it was.
+## Continues the saved run if there is one, otherwise starts a new one. Places come
+## from the fixed world (world.gd), not the run, so a continued run finds the bodega
+## where it was; the run's seed only drives weather, car alarms and the fence's item.
 func _start_run() -> void:
 	randomize()
 	var data := SaveGame.read() if _saving else {}
 	if data.is_empty():
 		GameState.reset()
 		GameState.run_seed = _seed_switch if _seed_switch >= 0 else randi()
-		print("RUN new seed=%d" % GameState.run_seed)  # so a failed check can be replayed with --seed
+		print("RUN new seed=%d" % GameState.run_seed)  # so a failed check's weather, alarms and fence item can be replayed with --seed
 	else:
 		GameState.load_save(data)
 		_saved_businesses = saved_businesses(data)
 		_saved_item = saved_item(data)
 		_saved_cars = saved_cars(data)
 		print("RUN continued seed=%d cash=%d" % [GameState.run_seed, GameState.cash])
-	_rng.seed = GameState.run_seed
 	if _saving:
 		var t := Timer.new()
 		t.wait_time = AUTOSAVE_SECS
@@ -283,7 +284,7 @@ func build_city(text: String) -> void:
 		return
 	_builder = CityBuilder.new()
 	_builder.build(data, _city)
-	_places = Placement.new(get_world_3d(), _builder.roads, _builder.street_samples, _rng)
+	_places = Placement.new(get_world_3d(), _builder.roads, _builder.street_samples)
 	var buildings := _city.get_node_or_null("Buildings") as MeshInstance3D
 	var we := get_node_or_null("WorldEnvironment") as WorldEnvironment
 	if buildings and we:
@@ -303,12 +304,15 @@ func build_city(text: String) -> void:
 	var stats: Dictionary = _builder.stats
 	print("CITY_BUILT buildings=%d roads=%d skipped=%d" % [stats.buildings, stats.roads, stats.skipped])
 
+## Puts the player at the "start" place: a street point near the middle of the map,
+## drawn from the start's own generator, so it is the same every run.
 func _place_player(candidates: Array[Vector2]) -> void:
-	# Random street point near the middle of the map, so runs differ.
-	var near := candidates.filter(func(p): return p.length() < 90.0)
+	var spec := PlaceCatalog.by_id("start")
+	_start_rng = World.rng_for("start")
+	var near := candidates.filter(func(p): return p.length() < spec.max_d)
 	if near.is_empty():
 		near = candidates
-	var best: Vector2 = near[_rng.randi() % near.size()] if not near.is_empty() else Vector2.ZERO
+	var best: Vector2 = near[_start_rng.randi() % near.size()] if not near.is_empty() else Vector2.ZERO
 	_player.global_position = Vector3(best.x, 2.0, best.y)
 	_spawn_xz = best
 
@@ -322,19 +326,22 @@ func _place(node: Node3D, p: Vector2, to_street := Vector2.ZERO) -> void:
 		# Face the street (+Z of the node points at the road).
 		node.rotation.y = atan2(to_street.x, to_street.y)
 
+## Moves the start onto a roomy sidewalk within 40 m, drawing from the same "start"
+## generator _place_player used, so this too is the same every run.
 func _snap_spawn_to_sidewalk() -> void:
+	var spec := PlaceCatalog.by_id("start")
 	var options := []
 	for s in _builder.street_samples:
 		var d: float = s.p.distance_to(_spawn_xz)
 		if d > 40.0:
 			continue
 		for side in [1.0, -1.0]:
-			var r = _places.curb_spot(s, side, 2.2)
-			if r != null and _places.clearance(r[0], 1.2) >= 6:
+			var r = _places.curb_spot(s, side, spec.gap)
+			if r != null and _places.clearance(r[0], 1.2) >= spec.min_free:
 				options.append(r)
 	var best = null
 	if not options.is_empty():
-		best = options[_rng.randi() % options.size()]
+		best = options[_start_rng.randi() % options.size()]
 	if best != null:
 		_spawn_xz = best[0]
 		_player.global_position = Vector3(_spawn_xz.x, 0.3, _spawn_xz.y)
@@ -365,64 +372,39 @@ func _spawn_gameplay() -> void:
 	var used: Array = [_spawn_xz]
 	var placed := {}
 	Signs.add_street_signs(_city, _places, _builder.sign_spots)
-	# Storefronts sit against the building line; the card table needs open sidewalk around it.
-	var b = _places.pick(15, 80, used, 15, 0.5, 3)
-	if b:
-		var biz := Business.new()
-		biz.configure("bodega")
-		_place(biz, b[1], b[3])
-		placed["bodega"] = biz
-	var c = _places.pick(10, 70, used, 15, 2.0, 6)
-	if c:
-		var table := CardTable.new()
-		_place(table, c[1], c[3])
-		placed["cards"] = table
-	var f = _places.pick(70, 180, used, 20, 0.5, 3)
-	if f:
-		var fence := Fence.new()
-		_place(fence, f[1], f[3])
-		placed["fence"] = fence
+	# Every place in the catalog, in order, each from its own generator (world.gd),
+	# kept clear of the ones before it.
 	var cars := []
-	for i in 10:
-		var side := 1.0 if i % 2 == 0 else -1.0
-		var k = _places.pick_parking(15, 220, used, 22, side)
-		if k == null:
-			continue
-		var car := CarTarget.new()
-		_place(car, k[0])
-		car.rotation.y = -atan2(k[1].y, k[1].x) + PI / 2  # length along the street
-		cars.append(car)
+	var spots := ["start=%s" % _xz_text(_spawn_xz)]
+	for spec in PlaceCatalog.ALL:
+		match spec.kind:
+			"start":
+				pass  # placed in _place_player and _snap_spawn_to_sidewalk
+			"cars":
+				for i in spec.count:
+					var side := 1.0 if i % 2 == 0 else -1.0
+					var k = _places.pick_parking_for(PlaceCatalog.car_id(i), spec, used, side)
+					if k == null:
+						continue
+					var car := CarTarget.new()
+					_place(car, k[0])
+					car.rotation.y = -atan2(k[1].y, k[1].x) + PI / 2  # length along the street
+					cars.append(car)
+					spots.append("%s=%s" % [PlaceCatalog.car_id(i), _xz_text(k[0])])
+			_:
+				var at = _places.pick_for(spec.id, spec, used)
+				if at == null:
+					continue
+				var node := _make_place(spec)
+				if node == null:
+					continue
+				_place(node, at[1], at[3])
+				placed[spec.id] = node
+				spots.append("%s=%s" % [spec.id, _xz_text(at[1])])
 	placed["cars"] = cars
-	# Placed last, so the places drawn before it stay where a run's seed put them
-	# in saves from before the laundromat existed.
-	var l = _places.pick(30, 160, used, 25, 0.5, 3)
-	if l:
-		var laundromat := Business.new()
-		laundromat.configure("laundromat")
-		_place(laundromat, l[1], l[3])
-		placed["laundromat"] = laundromat
-	# Street dice needs open sidewalk, like the card table. Drawn after the
-	# laundromat for the same reason: older saves keep their places.
-	var d = _places.pick(20, 120, used, 15, 2.0, 6)
-	if d:
-		var dice := StreetDice.new()
-		_place(dice, d[1], d[3])
-		placed["dice"] = dice
-	# The pizzeria comes last of all, for the same reason as the laundromat and the dice.
-	var z = _places.pick(40, 170, used, 25, 0.5, 3)
-	if z:
-		var pizzeria := Business.new()
-		pizzeria.configure("pizzeria")
-		_place(pizzeria, z[1], z[3])
-		placed["pizzeria"] = pizzeria
-	# The courier contact stands at the building line. Drawn after everything else,
-	# so older saves keep their places.
-	var q = _places.pick(20, 140, used, 20, 0.8, 3)
-	if q:
-		var courier := Courier.new()
-		courier.drops = Courier.drop_spots(_places, _builder.street_samples)
-		_place(courier, q[1], q[3])
-		placed["courier"] = courier
+	print("PLACES " + " ".join(spots))
+	var courier = placed.get("courier")
+	if courier:
 		print("COURIER drop-off spots=%d" % courier.drops.size())
 	# Alarms come from their own generator, so they move nothing placed above.
 	var alarms := CarTarget.alarms_for(GameState.run_seed, cars.size())
@@ -452,6 +434,31 @@ func _spawn_gameplay() -> void:
 	_start_ambience()
 	if _debug_tools:
 		_debug_tools.after_spawn(placed, _builder.street_samples, _builder.bmax, _places)
+
+## The node for one place in places.gd (not "start" or "cars"), or null for an id
+## this build has no script for.
+func _make_place(spec: Dictionary) -> Node3D:
+	if spec.kind == "business":
+		var biz := Business.new()
+		biz.configure(spec.id)
+		return biz
+	match spec.id:
+		"cards":
+			return CardTable.new()
+		"dice":
+			return StreetDice.new()
+		"fence":
+			return Fence.new()
+		"courier":
+			var courier := Courier.new()
+			courier.drops = Courier.drop_spots(_places, _builder.street_samples)
+			return courier
+	push_error("No script for place %s" % spec.id)
+	return null
+
+## A ground position rounded to whole metres, for the PLACES log line.
+static func _xz_text(p: Vector2) -> String:
+	return "(%d,%d)" % [roundi(p.x), roundi(p.y)]
 
 ## The crew's tag spots: shut storefronts on the main streets, clear of shop signs,
 ## street signs and gameplay. They draw from their own generator, seeded by the run,

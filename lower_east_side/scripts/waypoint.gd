@@ -26,15 +26,21 @@ var target := ""  # "drop", "fence", "bodega", "laundromat", "pizzeria", "car", 
 
 ## Which place the player should head for next, or "" for none. car_ready says
 ## there is a car left to break into; it is the fallback while money is short.
-## businesses are the placed ones in catalog order, each {"id", "owned", "price",
-## "register"}: one is pointed to when it is the next to buy (the one before it is
-## owned) and affordable, or when it is owned and its register is worth collecting.
+## businesses are every catalog business in catalog order, each {"id", "owned",
+## "price", "register"} and optionally "placed": false for one that found no spot on
+## the map: one is pointed to when it is the next to buy (the one before it is owned)
+## and affordable, or when it is owned and its register is worth collecting. An
+## unplaced one is never pointed to but still counts for the order: the one after
+## it is next only once it is owned, exactly as if it were on the map.
 ## tag_ready says there is a spot left to tag (graffiti.gd); it comes last of all.
 static func choose(carrying: String, cash: int, businesses: Array, car_ready := false, tag_ready := false) -> String:
 	if carrying != "":
 		return "fence"
 	var prev_owned := true
 	for b in businesses:
+		if not b.get("placed", true):
+			prev_owned = b.owned
+			continue
 		if not b.owned and prev_owned and cash >= b.price:
 			return b.id
 		if b.owned and b.register >= COLLECT_AT:
@@ -124,6 +130,8 @@ func _process(delta: float) -> void:
 		var pb = places.get(e.id)
 		if pb != null:
 			biz_list.append({"id": e.id, "owned": pb.owned, "price": pb.price, "register": pb.register})
+		else:
+			biz_list.append({"id": e.id, "owned": GameState.owned.has(e.id), "price": e.price, "register": 0, "placed": false})
 	var tag := nearest_tag(places.get("tags", []), player.global_position)
 	target = choose(player.carrying, GameState.cash, biz_list, car != null, tag != null)
 	var node = car if target == "car" else (tag if target == "tag" else places.get(target))
