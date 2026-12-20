@@ -30,7 +30,7 @@ func _ready() -> void:
 	setup("FENCE\nbuys stolen goods", Color(0.85, 0.7, 0.15), Vector3(1.2, 2.2, 1.2))
 	marker.visible = false
 	# Keep the floating title well clear of the shop's own sign board.
-	label.position.y = 5.4
+	make_landmark(5.4, Color(1.0, 0.85, 0.4))
 	var front := Art.bodega_front("PAWN  &  GOLD", Color(0.1, 0.1, 0.12), Color(0.08, 0.08, 0.1), false)
 	front.position.z = -0.4
 	add_child(front)

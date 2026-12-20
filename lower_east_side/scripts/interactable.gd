@@ -48,6 +48,20 @@ func setup(title: String, color: Color, size := Vector3(1, 1, 1)) -> void:
 	body_entered.connect(func(b): if b.has_method("set_nearby"): b.set_nearby(self, true))
 	body_exited.connect(func(b): if b.has_method("set_nearby"): b.set_nearby(self, false))
 
+## For the places you walk to from afar (the businesses, the fence): the title keeps
+## the same size on screen at any distance, so it reads from across the street, and
+## shows from farther off (#66). Other labels shrink with distance as usual.
+const LANDMARK_PIXEL := 0.0011  # with fixed_size: about 26 px a line at 1600x900
+const LANDMARK_RANGE := 90.0
+
+func make_landmark(height: float, tint := Color(1, 1, 1)) -> void:
+	label.fixed_size = true
+	label.pixel_size = LANDMARK_PIXEL
+	label.visibility_range_begin = 2.5
+	label.visibility_range_end = LANDMARK_RANGE
+	label.position.y = height
+	label.modulate = tint
+
 func prompt(_player) -> String:
 	return ""
 

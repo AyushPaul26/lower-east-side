@@ -28,7 +28,7 @@ var _guest: Node3D  # the player, while they are in the use area
 func _ready() -> void:
 	setup("%s\nFOR SALE $%d" % [business_name, price], Color(0.3, 0.55, 0.8), Vector3(2.0, 2.6, 0.6))
 	marker.visible = false
-	label.position.y = 5.4
+	make_landmark(5.4, Color(1.0, 0.93, 0.6))
 	body_entered.connect(func(b): if b.has_method("set_nearby"): _guest = b)
 	body_exited.connect(func(b): if b == _guest: _guest = null)
 	var front := Art.bodega_front(front_title, awning, board, stand)
