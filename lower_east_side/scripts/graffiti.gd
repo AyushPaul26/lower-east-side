@@ -19,6 +19,7 @@ const PAY_MIN := 40  # on the narrowest street with samples (9 m)...
 const PAY_MAX := 80  # ...up to a 16 m avenue like Delancey, where everybody sees it
 const NARROW := 9.0
 const WIDE := 16.0
+const SAMPLE_REACH := 25.0  # a front counts as on a street if a street sample is this close to where you stand
 const HEAT := 7.0  # a quick bit of vandalism: a touch more than a lifted wallet (4, or about 6 counting the times they notice)
 const SPRAY_TIME := 2.5
 const REACH := 3.0  # metres from the spot; walk farther and the spraying stops
@@ -87,8 +88,42 @@ static func style_for(p: Vector2) -> int:
 ## shader and signs.gd cut them. on_road(p, margin) and is_open(p) are placement.gd's
 ## checks; samples the street samples ({p, w}); avoid holds Vector3(x, z, radius)
 ## for shop signs, street signs and gameplay to keep clear of.
+## Points bucketed in a square grid of `cell` metres, by index into `points`, so a
+## lookup only looks at the 3x3 cells round a spot (#90). get_pos turns an entry into
+## its Vector2 position.
+static func grid_of(points: Array, cell: float, get_pos: Callable) -> Dictionary:
+	var g := {}
+	for i in points.size():
+		var p: Vector2 = get_pos.call(points[i])
+		var k := Vector2i(floori(p.x / cell), floori(p.y / cell))
+		if not g.has(k):
+			g[k] = PackedInt32Array()
+		g[k].append(i)
+	return g
+
+## Indexes of the points in the 3x3 cells round p, in their original order, so a
+## search over them gives the same answer, ties included, as one over every point.
+static func grid_near(g: Dictionary, cell: float, p: Vector2) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var c := Vector2i(floori(p.x / cell), floori(p.y / cell))
+	for dx in [-1, 0, 1]:
+		for dy in [-1, 0, 1]:
+			var k := c + Vector2i(dx, dy)
+			if g.has(k):
+				out.append_array(g[k])
+	out.sort()
+	return out
+
 static func candidate_fronts(shop_edges: Array, on_road: Callable, is_open: Callable, samples: Array, avoid: Array) -> Array:
 	var out := []
+	# Every front used to be checked against every avoid point and street sample;
+	# with grids each looks only at its neighbourhood (#90). Cells are at least as big
+	# as the largest reach, so nothing in range is missed.
+	var avoid_cell := 1.0
+	for q in avoid:
+		avoid_cell = maxf(avoid_cell, q.z + STAND + 0.01)
+	var avoid_grid := grid_of(avoid, avoid_cell, func(q): return Vector2(q.x, q.y))
+	var sample_grid := grid_of(samples, SAMPLE_REACH, func(s): return s.p)
 	for e in shop_edges:
 		var a: Vector2 = e[0]
 		var b: Vector2 = e[1]
@@ -114,15 +149,17 @@ static func candidate_fronts(shop_edges: Array, on_road: Callable, is_open: Call
 			if not is_open.call(stand) or on_road.call(stand, 0.3):
 				continue
 			var clear := true
-			for q in avoid:
+			for i in grid_near(avoid_grid, avoid_cell, p):
+				var q: Vector3 = avoid[i]
 				if Vector2(q.x, q.y).distance_to(p) < q.z or Vector2(q.x, q.y).distance_to(stand) < q.z:
 					clear = false
 					break
 			if not clear:
 				continue
 			var w := 0.0
-			var best := 25.0
-			for s in samples:
+			var best := SAMPLE_REACH
+			for i in grid_near(sample_grid, SAMPLE_REACH, stand):
+				var s = samples[i]
 				var sd: float = (s.p as Vector2).distance_to(stand)
 				if sd < best:
 					best = sd

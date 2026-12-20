@@ -78,6 +78,15 @@ static func radial_glow(centre: Vector2, edge: Vector2) -> GradientTexture2D:
 ## and on_road(p, margin) are placement.gd's checks. Returns [{p, to_road}].
 static func lamp_spots(samples: Array, is_open: Callable, on_road: Callable, avoid: Array) -> Array:
 	var out := []
+	# Lamps placed so far and the points to avoid, in grids of MIN_GAP metres, so each
+	# spot is checked against its neighbourhood instead of every lamp (#90).
+	var placed := {}
+	var avoid_grid := {}
+	for q: Vector2 in avoid:
+		var k := Vector2i(floori(q.x / MIN_GAP), floori(q.y / MIN_GAP))
+		if not avoid_grid.has(k):
+			avoid_grid[k] = []
+		avoid_grid[k].append(q)
 	for i in samples.size():
 		var s: Dictionary = samples[i]
 		var side := 1.0 if i % 2 == 0 else -1.0
@@ -87,16 +96,21 @@ static func lamp_spots(samples: Array, is_open: Callable, on_road: Callable, avo
 			if on_road.call(p, 0.2) or not is_open.call(p):
 				continue
 			var clear := true
-			for q in out:
-				if q.p.distance_to(p) < MIN_GAP:
-					clear = false
-					break
-			for q in avoid:
-				if q.distance_to(p) < AVOID:
-					clear = false
-					break
+			var c := Vector2i(floori(p.x / MIN_GAP), floori(p.y / MIN_GAP))
+			for dx in [-1, 0, 1]:
+				for dy in [-1, 0, 1]:
+					var k := c + Vector2i(dx, dy)
+					for q: Vector2 in placed.get(k, []):
+						if q.distance_to(p) < MIN_GAP:
+							clear = false
+					for q: Vector2 in avoid_grid.get(k, []):
+						if q.distance_to(p) < AVOID:
+							clear = false
 			if clear:
 				out.append({"p": p, "to_road": -perp})
+				if not placed.has(c):
+					placed[c] = []
+				placed[c].append(p)
 				break
 	return out
 
