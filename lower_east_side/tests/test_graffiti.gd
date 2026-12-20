@@ -138,9 +138,9 @@ static func run(t: SceneTree) -> void:
 	t._check(again.tagged and not again.can.visible, "a saved tag is back on its gate")
 
 	# The waypoint: tags come last, after everything else.
-	t._check(Waypoint.choose("", 100, false, 600, 0, false, {}, {}, true) == "tag", "with nothing more pressing, the waypoint points to a gate")
-	t._check(Waypoint.choose("", 100, false, 600, 0, true, {}, {}, true) == "car", "a car comes before a tag while money is short")
-	t._check(Waypoint.choose("phone", 100, false, 600, 0, false, {}, {}, true) == "fence", "goods come before a tag")
+	t._check(Waypoint.choose("", 100, [{"id": "bodega", "owned": false, "price": 600, "register": 0}], false, true) == "tag", "with nothing more pressing, the waypoint points to a gate")
+	t._check(Waypoint.choose("", 100, [{"id": "bodega", "owned": false, "price": 600, "register": 0}], true, true) == "car", "a car comes before a tag while money is short")
+	t._check(Waypoint.choose("phone", 100, [{"id": "bodega", "owned": false, "price": 600, "register": 0}], false, true) == "fence", "goods come before a tag")
 	spot2.tagged = false
 	t._check(Waypoint.nearest_tag([spot, spot2, again], Vector3(500, 0, 500)) == spot2, "the arrow skips tagged gates")
 	t._check(Waypoint.nearest_tag([spot, again], Vector3.ZERO) == null, "and has none when all are tagged")

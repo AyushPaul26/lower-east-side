@@ -1,8 +1,10 @@
 extends Interactable
 ## A front business. Buy it once, then it fills its register while you're out.
 
+const BusinessCatalog := preload("res://scripts/catalog/businesses.gd")
 const Controls := preload("res://scripts/controls.gd")
 
+var id := ""  # BusinessCatalog id; GameState.owned and the save key on it
 @export var business_name := "BODEGA"
 @export var price := 600
 @export var income := 25        # per tick
@@ -41,6 +43,25 @@ func _ready() -> void:
 		sign.position = Vector3(1.1, 0, 0.9)
 		add_child(sign)
 
+## Takes every field from the catalog entry for business_id, so the catalog stays
+## the one place the numbers live. Call before adding the node to the tree.
+func configure(business_id: String) -> void:
+	var e := BusinessCatalog.by_id(business_id)
+	if e.is_empty():
+		push_warning("Unknown business id: %s" % business_id)
+		return
+	id = business_id
+	business_name = e.name
+	price = e.price
+	income = e.income
+	tick = e.tick
+	register_cap = e.cap
+	front_title = e.front_title
+	awning = e.awning
+	board = e.board
+	stand = e.stand
+	sidewalk_sign = e.sidewalk_sign
+
 func prompt(player) -> String:
 	if not owned:
 		if GameState.cash < price:
@@ -72,7 +93,7 @@ func use(_player) -> void:
 		if GameState.spend(price):
 			owned = true
 			GameState.toast.emit("You own the %s. It earns while you're out." % business_name.to_lower())
-			GameState.add_business(business_name)
+			GameState.add_business(id)
 			marker.mesh.material.albedo_color = Color(0.25, 0.75, 0.4)
 			for b in get_tree().get_nodes_in_group("businesses"):
 				b._refresh()  # the next one for sale becomes the landmark

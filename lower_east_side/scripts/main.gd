@@ -13,6 +13,7 @@ extends Node3D
 ##   debug_tools.gd   autotest, screenshot poses (debug builds only)
 ## and one script per hustle, business and piece of street life; the README lists them.
 
+const BusinessCatalog := preload("res://scripts/catalog/businesses.gd")
 const OVERPASS_URL := "https://overpass-api.de/api/interpreter"
 const BUNDLED_PATH := "res://data/les.json"
 const CACHE_PATH := "user://les_cache.json"
@@ -67,7 +68,6 @@ const Results := preload("res://scripts/results.gd")
 const Settings := preload("res://scripts/settings.gd")
 const SaveGame := preload("res://scripts/save_game.gd")
 const AUTOSAVE_SECS := 30.0
-const BUSINESSES := ["bodega", "laundromat", "pizzeria"]  # keys in _placed and in the save
 const UI_BASE := Vector2(1600, 900)  # the window size the HUD and menus are laid out for
 
 func _ready() -> void:
@@ -165,7 +165,7 @@ func save_run() -> void:
 		return
 	var data := GameState.to_save()
 	var businesses := {}
-	for key in BUSINESSES:
+	for key in BusinessCatalog.ids():
 		if _placed.has(key):
 			businesses[key] = {"owned": _placed[key].owned, "register": _placed[key].register}
 	data["businesses"] = businesses
@@ -202,7 +202,7 @@ static func saved_businesses(d: Dictionary) -> Dictionary:
 	if typeof(src) != TYPE_DICTIONARY:
 		src = {"bodega": d.get("bodega")}
 	var out := {}
-	for key in BUSINESSES:
+	for key in BusinessCatalog.ids():
 		if typeof(src.get(key)) == TYPE_DICTIONARY:
 			out[key] = src[key]
 	return out
@@ -369,6 +369,7 @@ func _spawn_gameplay() -> void:
 	var b = _places.pick(15, 80, used, 15, 0.5, 3)
 	if b:
 		var biz := Business.new()
+		biz.configure("bodega")
 		_place(biz, b[1], b[3])
 		placed["bodega"] = biz
 	var c = _places.pick(10, 70, used, 15, 2.0, 6)
@@ -397,14 +398,7 @@ func _spawn_gameplay() -> void:
 	var l = _places.pick(30, 160, used, 25, 0.5, 3)
 	if l:
 		var laundromat := Business.new()
-		laundromat.business_name = "LAUNDROMAT"
-		laundromat.price = 1500
-		laundromat.income = 40
-		laundromat.register_cap = 600
-		laundromat.front_title = "LAUNDROMAT"
-		laundromat.awning = Color(0.2, 0.45, 0.75)
-		laundromat.board = Color(0.08, 0.18, 0.38)
-		laundromat.stand = false
+		laundromat.configure("laundromat")
 		_place(laundromat, l[1], l[3])
 		placed["laundromat"] = laundromat
 	# Street dice needs open sidewalk, like the card table. Drawn after the
@@ -418,15 +412,7 @@ func _spawn_gameplay() -> void:
 	var z = _places.pick(40, 170, used, 25, 0.5, 3)
 	if z:
 		var pizzeria := Business.new()
-		pizzeria.business_name = "PIZZERIA"
-		pizzeria.price = 2500
-		pizzeria.income = 60
-		pizzeria.register_cap = 900
-		pizzeria.front_title = "PIZZA"
-		pizzeria.awning = Color(0.75, 0.1, 0.1)
-		pizzeria.board = Color(0.12, 0.3, 0.14)
-		pizzeria.stand = false
-		pizzeria.sidewalk_sign = "SLICE $1"
+		pizzeria.configure("pizzeria")
 		_place(pizzeria, z[1], z[3])
 		placed["pizzeria"] = pizzeria
 	# The courier contact stands at the building line. Drawn after everything else,
@@ -444,7 +430,7 @@ func _spawn_gameplay() -> void:
 		cars[i].alarm = alarms[i]
 		if _saved_cars.has(i):
 			cars[i].restore_looted(_saved_cars[i])
-	for key in BUSINESSES:
+	for key in BusinessCatalog.ids():
 		if placed.has(key) and _saved_businesses.has(key):
 			var st: Dictionary = _saved_businesses[key]
 			placed[key].restore(st.get("owned") == true, SaveGame.num(st, "register"))

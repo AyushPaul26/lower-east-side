@@ -438,12 +438,12 @@ func _continue_check() -> void:
 		if lm:
 			GameState.add_cash(lm.price)
 			lm.restore(true, 0)
-			GameState.add_business(lm.business_name)
+			GameState.add_business(lm.id)
 			lm.register = 210
 		var pz = _placed.get("pizzeria")
 		if pz:
 			pz.restore(true, 0)
-			GameState.add_business(pz.business_name)
+			GameState.add_business(pz.id)
 			pz.register = 480
 		player.carry("phone")
 		var cr = _placed.get("courier")
@@ -473,13 +473,13 @@ func _continue_check() -> void:
 	var want: Dictionary = _continue_expect
 	print("CONTINUE restored bodega at %s, cash %d" % [biz.global_position, GameState.cash])
 	_check(biz.global_position.is_equal_approx(want.pos), "the bodega is back where it was (%s, saved %s)" % [biz.global_position, want.pos])
-	_check(biz.owned and GameState.owned.has(biz.business_name), "the bodega is still owned")
+	_check(biz.owned and GameState.owned.has(biz.id), "the bodega is still owned")
 	_check(biz.register == want.register, "the register is restored (%d, saved %d)" % [biz.register, want.register])
 	var lm2 = _placed.get("laundromat")
-	_check(lm2 != null and lm2.owned and lm2.register == 210 and GameState.owned.has("LAUNDROMAT"),
+	_check(lm2 != null and lm2.owned and lm2.register == 210 and GameState.owned.has("laundromat"),
 		"the laundromat is still owned with its register")
 	var pz2 = _placed.get("pizzeria")
-	_check(pz2 != null and pz2.owned and pz2.register == 480 and GameState.owned.has("PIZZERIA"),
+	_check(pz2 != null and pz2.owned and pz2.register == 480 and GameState.owned.has("pizzeria"),
 		"the pizzeria is still owned with its register")
 	_check(GameState.cash == want.cash, "the cash is restored (%d, saved %d)" % [GameState.cash, want.cash])
 	_check(player.carrying == "phone", "the carried goods are restored (%s)" % player.carrying)
@@ -699,7 +699,7 @@ func _autotest() -> void:
 		log.call("laundromat prompt: " + laundromat.prompt(p))
 		var cash_l := GameState.cash
 		laundromat.use(p)
-		_check(laundromat.owned and GameState.cash == cash_l - laundromat.price and GameState.owned.has("LAUNDROMAT"),
+		_check(laundromat.owned and GameState.cash == cash_l - laundromat.price and GameState.owned.has("laundromat"),
 			"buying the laundromat costs its price")
 	var moved := []
 	var changed := 0
@@ -747,7 +747,7 @@ func _autotest() -> void:
 		log.call("pizzeria prompt: " + pizzeria.prompt(p))
 		var cash_z := GameState.cash
 		pizzeria.use(p)
-		_check(pizzeria.owned and GameState.cash == cash_z - pizzeria.price and GameState.owned.has("PIZZERIA"),
+		_check(pizzeria.owned and GameState.cash == cash_z - pizzeria.price and GameState.owned.has("pizzeria"),
 			"buying the pizzeria costs its price")
 	# #54: jump the clock to night: the sun dims, windows light, crimes draw less heat.
 	var sun: DirectionalLight3D = get_parent().get_node("Sun")

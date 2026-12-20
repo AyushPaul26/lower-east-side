@@ -141,7 +141,7 @@ func _test_goal() -> void:
 	gs.goal_reached.connect(func(): fired[0] += 1)
 	gs.add_cash(gs.GOAL_CASH)
 	_check(fired[0] == 0, "goal needs a business as well as cash")
-	gs.owned["BODEGA"] = true
+	gs.owned["bodega"] = true
 	gs.add_cash(1)
 	gs.add_cash(1)
 	_check(fired[0] == 1 and gs.goal_done, "goal fires once when cash and a business are both there")
@@ -263,7 +263,7 @@ func _test_glitches() -> void:
 	var gs := _state()
 	gs.cash = gs.GOAL_CASH + 600
 	_check(gs.spend(600), "spend works with enough cash")
-	gs.add_business("BODEGA")
+	gs.add_business("bodega")
 	_check(gs.goal_done, "buying a business with $%d left reaches the goal" % gs.GOAL_CASH)
 	# #10: a bust is visible for a moment, so a cancelled card game skips its penalty.
 	_check(not gs.just_busted(), "no bust yet")
@@ -445,7 +445,7 @@ func _test_save() -> void:
 	_check(SaveGame.read().is_empty(), "no save file reads as a new run")
 	var gs := _state()
 	gs.cash = 1234
-	gs.owned["BODEGA"] = true
+	gs.owned["bodega"] = true
 	gs.elapsed = 321.5
 	gs.run_seed = 98765
 	var data: Dictionary = gs.to_save()
@@ -455,7 +455,7 @@ func _test_save() -> void:
 	var back := SaveGame.read()
 	var gs2 := _state()
 	gs2.load_save(back)
-	_check(gs2.cash == 1234 and gs2.owned.has("BODEGA") and gs2.run_seed == 98765 and gs2.elapsed == 321.5,
+	_check(gs2.cash == 1234 and gs2.owned.has("bodega") and gs2.run_seed == 98765 and gs2.elapsed == 321.5,
 		"cash, businesses, seed and time come back after a restart")
 	_check(SaveGame.num(back.bodega, "register") == 150 and back.bodega.owned == true, "the bodega's register comes back")
 	# #37: heat and the goods in your hands survive a continue.
@@ -522,26 +522,29 @@ func _test_save() -> void:
 func _test_waypoint() -> void:
 	# #7: the arrow points to the fence with goods, to the bodega when it is worth a trip.
 	var Waypoint = load("res://scripts/waypoint.gd")  # refers to GameState, so load after the autoloads
-	_check(Waypoint.choose("phone", 0, false, 600, 0) == "fence", "carrying goods points to the fence")
-	_check(Waypoint.choose("phone", 5000, true, 600, 400) == "fence", "goods come first, even with a full register")
-	_check(Waypoint.choose("", 100, false, 600, 0) == "", "no goods and no money: no waypoint")
-	_check(Waypoint.choose("", 600, false, 600, 0) == "bodega", "enough cash points to the bodega for sale")
-	_check(Waypoint.choose("", 5000, true, 600, 50) == "", "a nearly empty register is not worth a trip")
-	_check(Waypoint.choose("", 0, true, 600, Waypoint.COLLECT_AT) == "bodega", "a register worth collecting points to the bodega")
+	var bod := func(owned: bool, register: int) -> Array: return [{"id": "bodega", "owned": owned, "price": 600, "register": register}]
+	_check(Waypoint.choose("phone", 0, bod.call(false, 0)) == "fence", "carrying goods points to the fence")
+	_check(Waypoint.choose("phone", 5000, bod.call(true, 400)) == "fence", "goods come first, even with a full register")
+	_check(Waypoint.choose("", 100, bod.call(false, 0)) == "", "no goods and no money: no waypoint")
+	_check(Waypoint.choose("", 600, bod.call(false, 0)) == "bodega", "enough cash points to the bodega for sale")
+	_check(Waypoint.choose("", 5000, bod.call(true, 50)) == "", "a nearly empty register is not worth a trip")
+	_check(Waypoint.choose("", 0, bod.call(true, Waypoint.COLLECT_AT)) == "bodega", "a register worth collecting points to the bodega")
 	# #38: with nothing else to do, the arrow points to a car to break into.
-	_check(Waypoint.choose("", 0, false, 600, 0, true) == "car", "a fresh run points to a car")
-	_check(Waypoint.choose("", 0, false, 600, 0, false) == "", "no car to break into: no waypoint")
-	_check(Waypoint.choose("phone", 0, false, 600, 0, true) == "fence", "goods still point to the fence")
-	_check(Waypoint.choose("", 600, false, 600, 0, true) == "bodega", "a bodega you can buy still comes first")
-	_check(Waypoint.choose("", 5000, true, 600, 0, true) == "", "with the bodega's price in hand, cars aren't worth pointing to")
+	_check(Waypoint.choose("", 0, bod.call(false, 0), true) == "car", "a fresh run points to a car")
+	_check(Waypoint.choose("", 0, bod.call(false, 0), false) == "", "no car to break into: no waypoint")
+	_check(Waypoint.choose("phone", 0, bod.call(false, 0), true) == "fence", "goods still point to the fence")
+	_check(Waypoint.choose("", 600, bod.call(false, 0), true) == "bodega", "a bodega you can buy still comes first")
+	_check(Waypoint.choose("", 5000, bod.call(true, 0), true) == "", "with the bodega's price in hand, cars aren't worth pointing to")
 	# #36: the laundromat is next once the bodega is yours.
+	var with_laundry := func(bodega_owned: bool, bodega_register: int, laundry: Dictionary) -> Array:
+		return [{"id": "bodega", "owned": bodega_owned, "price": 600, "register": bodega_register}, laundry.merged({"id": "laundromat"})]
 	var laundry := {"owned": false, "price": 1500, "register": 0}
-	_check(Waypoint.choose("", 1500, true, 600, 0, true, laundry) == "laundromat", "with the bodega owned and the cash in hand, point to the laundromat")
-	_check(Waypoint.choose("", 1500, false, 600, 0, true, laundry) == "bodega", "the bodega is bought first")
-	_check(Waypoint.choose("", 1000, true, 600, 0, false, laundry) == "", "not enough for the laundromat: no waypoint")
-	_check(Waypoint.choose("", 0, true, 600, 0, false, {"owned": true, "price": 1500, "register": Waypoint.COLLECT_AT}) == "laundromat",
+	_check(Waypoint.choose("", 1500, with_laundry.call(true, 0, laundry), true) == "laundromat", "with the bodega owned and the cash in hand, point to the laundromat")
+	_check(Waypoint.choose("", 1500, with_laundry.call(false, 0, laundry), true) == "bodega", "the bodega is bought first")
+	_check(Waypoint.choose("", 1000, with_laundry.call(true, 0, laundry), false) == "", "not enough for the laundromat: no waypoint")
+	_check(Waypoint.choose("", 0, with_laundry.call(true, 0, {"owned": true, "price": 1500, "register": Waypoint.COLLECT_AT}), false) == "laundromat",
 		"a laundromat register worth collecting points to it")
-	_check(Waypoint.choose("", 0, true, 600, Waypoint.COLLECT_AT, false, {"owned": true, "price": 1500, "register": 500}) == "bodega",
+	_check(Waypoint.choose("", 0, with_laundry.call(true, Waypoint.COLLECT_AT, {"owned": true, "price": 1500, "register": 500}), false) == "bodega",
 		"the bodega's register comes before the laundromat's")
 	var FakeCar := GDScript.new()  # stands in for car_target.gd: a position and a looted flag
 	FakeCar.source_code = "extends Node3D\nvar looted := false\n"
@@ -1098,6 +1101,7 @@ func _test_business() -> void:
 	var state: Node = root.get_node("GameState")
 	var saved := [state.cash, state.owned.duplicate(), state.goal_done]
 	var biz: Node3D = load("res://scripts/business.gd").new()
+	biz.configure("bodega")
 	root.add_child(biz)
 	await process_frame
 	state.owned = {}
@@ -1109,7 +1113,7 @@ func _test_business() -> void:
 	_check(biz.register == 0, "a business you don't own earns nothing")
 	state.cash = biz.price + 10
 	biz.use(null)
-	_check(biz.owned and state.cash == 10 and state.owned.has(biz.business_name), "buying charges the price once and records the business")
+	_check(biz.owned and state.cash == 10 and state.owned.has(biz.id), "buying charges the price once and records the business")
 	biz._process(biz.tick * 0.5)
 	_check(biz.register == 0, "no income before a full tick")
 	biz._process(biz.tick * 0.5)
@@ -1298,18 +1302,20 @@ func _test_pizzeria() -> void:
 	# #49: a third business, the pizzeria, is saved, pointed to after the laundromat, and listed at the end.
 	var MainScript = load("res://scripts/main.gd")
 	var Waypoint = load("res://scripts/waypoint.gd")
-	_check("pizzeria" in MainScript.BUSINESSES, "the pizzeria is one of the businesses")
+	_check("pizzeria" in load("res://scripts/catalog/businesses.gd").ids(), "the pizzeria is one of the businesses")
 	var three := {"bodega": {"owned": true, "register": 10}, "laundromat": {"owned": true, "register": 20}, "pizzeria": {"owned": true, "register": 300}}
 	_check(MainScript.saved_businesses({"businesses": three}) == three, "the pizzeria comes back from a save")
 	var two := {"bodega": {"owned": true, "register": 10}, "laundromat": {"owned": false, "register": 0}}
 	_check(MainScript.saved_businesses({"businesses": two}) == two, "a save from before the pizzeria still loads")
-	var laundry_owned := {"owned": true, "price": 1500, "register": 0}
+	var three_biz := func(laundry_owned: bool, pizza: Dictionary) -> Array:
+		return [{"id": "bodega", "owned": true, "price": 600, "register": 0},
+			{"id": "laundromat", "owned": laundry_owned, "price": 1500, "register": 0}, pizza.merged({"id": "pizzeria"})]
 	var pizza_for_sale := {"owned": false, "price": 2500, "register": 0}
-	_check(Waypoint.choose("", 2600, true, 600, 0, false, laundry_owned, pizza_for_sale) == "pizzeria", "with the laundromat owned and the cash, the arrow points to the pizzeria")
-	_check(Waypoint.choose("", 2400, true, 600, 0, false, laundry_owned, pizza_for_sale) == "", "without the cash, the pizzeria is not suggested")
-	_check(Waypoint.choose("", 5000, true, 600, 0, false, {"owned": false, "price": 1500, "register": 0}, pizza_for_sale) == "laundromat", "the laundromat comes before the pizzeria")
-	_check(Waypoint.choose("", 0, true, 600, 0, false, laundry_owned, {"owned": true, "price": 2500, "register": 150}) == "pizzeria", "an owned pizzeria with takings is worth collecting")
-	_check(Waypoint.choose("phone", 9000, true, 600, 0, false, laundry_owned, pizza_for_sale) == "fence", "goods still go to the fence first")
+	_check(Waypoint.choose("", 2600, three_biz.call(true, pizza_for_sale)) == "pizzeria", "with the laundromat owned and the cash, the arrow points to the pizzeria")
+	_check(Waypoint.choose("", 2400, three_biz.call(true, pizza_for_sale)) == "", "without the cash, the pizzeria is not suggested")
+	_check(Waypoint.choose("", 5000, three_biz.call(false, pizza_for_sale)) == "laundromat", "the laundromat comes before the pizzeria")
+	_check(Waypoint.choose("", 0, three_biz.call(true, {"owned": true, "price": 2500, "register": 150})) == "pizzeria", "an owned pizzeria with takings is worth collecting")
+	_check(Waypoint.choose("phone", 9000, three_biz.call(true, pizza_for_sale)) == "fence", "goods still go to the fence first")
 	var state: Node = root.get_node("GameState")
 	var saved_owned: Dictionary = state.owned.duplicate()
 	state.owned = {"BODEGA": true, "PIZZERIA": true}

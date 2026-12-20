@@ -6,6 +6,7 @@ extends Control
 ## and failing all that the nearest gate left to tag. Hidden when the target is on screen and close,
 ## where its floating title takes over.
 
+const BusinessCatalog := preload("res://scripts/catalog/businesses.gd")
 const COLLECT_AT := 100  # register cash worth walking back for
 const NEAR := 40.0  # metres; floating titles show up to 45 m
 const TOP := 100.0  # pixels from the top of the screen
@@ -25,27 +26,21 @@ var target := ""  # "drop", "fence", "bodega", "laundromat", "pizzeria", "car", 
 
 ## Which place the player should head for next, or "" for none. car_ready says
 ## there is a car left to break into; it is the fallback while money is short.
-## laundry and pizza are the laundromat's and the pizzeria's {"owned", "price", "register"},
-## or {} if there is none.
+## businesses are the placed ones in catalog order, each {"id", "owned", "price",
+## "register"}: one is pointed to when it is the next to buy (the one before it is
+## owned) and affordable, or when it is owned and its register is worth collecting.
 ## tag_ready says there is a spot left to tag (graffiti.gd); it comes last of all.
-static func choose(carrying: String, cash: int, bodega_owned: bool, bodega_price: int, register: int, car_ready := false, laundry := {}, pizza := {}, tag_ready := false) -> String:
+static func choose(carrying: String, cash: int, businesses: Array, car_ready := false, tag_ready := false) -> String:
 	if carrying != "":
 		return "fence"
-	if not bodega_owned and cash >= bodega_price:
-		return "bodega"
-	if bodega_owned and register >= COLLECT_AT:
-		return "bodega"
-	if not laundry.is_empty():
-		if bodega_owned and not laundry.owned and cash >= laundry.price:
-			return "laundromat"
-		if laundry.owned and laundry.register >= COLLECT_AT:
-			return "laundromat"
-		if not pizza.is_empty():
-			if laundry.owned and not pizza.owned and cash >= pizza.price:
-				return "pizzeria"
-			if pizza.owned and pizza.register >= COLLECT_AT:
-				return "pizzeria"
-	if car_ready and cash < bodega_price:
+	var prev_owned := true
+	for b in businesses:
+		if not b.owned and prev_owned and cash >= b.price:
+			return b.id
+		if b.owned and b.register >= COLLECT_AT:
+			return b.id
+		prev_owned = b.owned
+	if car_ready and not businesses.is_empty() and cash < businesses[0].price:
 		return "car"
 	if tag_ready:
 		return "tag"
@@ -124,12 +119,13 @@ func _process(delta: float) -> void:
 		visible = false
 		return
 	var car := nearest_car(places.get("cars", []), player.global_position)
-	var laundromat = places.get("laundromat")
-	var laundry := {} if laundromat == null else {"owned": laundromat.owned, "price": laundromat.price, "register": laundromat.register}
-	var pizzeria = places.get("pizzeria")
-	var pizza := {} if pizzeria == null else {"owned": pizzeria.owned, "price": pizzeria.price, "register": pizzeria.register}
+	var biz_list: Array[Dictionary] = []
+	for e in BusinessCatalog.ALL:
+		var pb = places.get(e.id)
+		if pb != null:
+			biz_list.append({"id": e.id, "owned": pb.owned, "price": pb.price, "register": pb.register})
 	var tag := nearest_tag(places.get("tags", []), player.global_position)
-	target = choose(player.carrying, GameState.cash, bodega.owned, bodega.price, bodega.register, car != null, laundry, pizza, tag != null)
+	target = choose(player.carrying, GameState.cash, biz_list, car != null, tag != null)
 	var node = car if target == "car" else (tag if target == "tag" else places.get(target))
 	var courier = places.get("courier")
 	if courier and not GameState.package.is_empty():  # a package on the clock comes first
@@ -156,7 +152,7 @@ func _process(delta: float) -> void:
 		what = "SELL AT THE FENCE"
 		if node.has_method("wanted") and player.carrying == node.wanted():
 			what += " (WANTED)"
-	elif target in ["bodega", "laundromat", "pizzeria"]:
+	elif not BusinessCatalog.by_id(target).is_empty():
 		var biz = places[target]
 		what = ("COLLECT AT THE %s" if biz.owned else "BUY THE %s") % biz.business_name
 	_label.text = "%s  %d m" % [what, roundi(dist)]

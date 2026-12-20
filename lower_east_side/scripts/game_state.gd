@@ -1,6 +1,7 @@
 extends Node
 ## Global run state: cash, heat, owned businesses. Autoloaded as GameState.
 
+const BusinessCatalog := preload("res://scripts/catalog/businesses.gd")
 signal cash_changed(amount: int)
 signal heat_changed(heat: float)
 signal toast(text: String)
@@ -132,7 +133,9 @@ func load_save(d: Dictionary) -> void:
 	if typeof(d.get("owned")) == TYPE_ARRAY:
 		for id in d.owned:
 			if typeof(id) == TYPE_STRING:
-				owned[id] = true
+				# Saves from before the catalog stored display names ("BODEGA").
+				var named := BusinessCatalog.id_for_name(id)
+				owned[named if named != "" else id] = true
 	goal_done = d.get("goal_done") == true
 	var secs = d.get("elapsed")
 	elapsed = maxf(float(secs), 0.0) if typeof(secs) in [TYPE_INT, TYPE_FLOAT] else 0.0
