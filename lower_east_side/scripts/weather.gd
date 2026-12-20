@@ -222,12 +222,11 @@ func apply(l: Dictionary) -> void:
 		var greyed: bool = l.saturation < 0.999
 		env.adjustment_enabled = greyed or _base.get("adjust", false)
 		env.adjustment_saturation = _base.get("saturation", 1.0) * l.saturation
-		if env.sky and env.sky.sky_material:
-			var sm := env.sky.sky_material
-			for prop in ["energy_multiplier", "sky_energy_multiplier"]:  # panorama, procedural
-				if prop in sm:
-					sm.set(prop, sm.get(prop) * l.sky)
-					break
+		# The sky material's own dimming goes through day_night.gd, which writes it only
+		# when it changes enough to see (#89).
+		var dn := get_tree().get_first_node_in_group("day_night") if is_inside_tree() else null
+		if dn:
+			dn.weather_sky = l.sky
 	for m in street_materials:
 		(m as ShaderMaterial).set_shader_parameter("wetness", l.wetness)
 		(m as ShaderMaterial).set_shader_parameter("raining", l.get("raining", 0.0))

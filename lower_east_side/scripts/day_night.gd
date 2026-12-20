@@ -29,6 +29,14 @@ var _sky_mat: Material  # the sky's material, if it has a brightness to turn dow
 var _sky_prop := ""
 var _base := {}
 var _dark = null  # null until the first update, then whether it was night
+## A shower's dimming of the sky material (weather.gd sets it). Folded in here so the
+## material is written by one script only, and only when the value really moves (#89):
+## each write to it makes the engine rebuild the sky's reflection maps.
+var weather_sky := 1.0
+var _sky_written := -1.0
+var _signs_d := -1.0  # the darkness the street signs were last dimmed for
+const SKY_STEP := 0.004  # relative change in the sky's brightness worth a rewrite
+const SIGN_STEP := 0.01  # darkness change worth re-dimming the ~90 street-name signs
 
 ## "day", "dusk", "night" or "dawn" at a moment of play.
 static func phase(elapsed: float) -> String:
@@ -67,6 +75,9 @@ func setup(sun_light: DirectionalLight3D, environment: Environment, facade_mater
 				_base["sky_mat"] = _sky_mat.get(prop)
 				break
 
+func _ready() -> void:
+	add_to_group("day_night")
+
 func _process(_delta: float) -> void:
 	var d := darkness(GameState.elapsed)
 	apply(d)
@@ -75,6 +86,16 @@ func _process(_delta: float) -> void:
 		GameState.toast.emit("Night falls. Fewer eyes on the street: crimes draw less heat." if dark
 			else "Morning. The block is waking up.")
 	_dark = dark
+
+## Whether a value that was last written as `last` should be written again as `want`:
+## when it moved by at least `step`, or reached either end exactly (so full day and full
+## night always land on their true values). A `last` below 0 means never written.
+static func needs_write(last: float, want: float, step: float) -> bool:
+	if last < 0.0:
+		return true
+	if is_equal_approx(last, want):
+		return false
+	return absf(want - last) >= step or want == 0.0 or want == 1.0
 
 ## Sets the lights, windows and heat for a darkness from 0 (day) to 1 (night).
 func apply(d: float) -> void:
@@ -92,11 +113,15 @@ func apply(d: float) -> void:
 		env.glow_intensity = NIGHT_GLOW * d
 		env.glow_hdr_threshold = 1.4
 	if _sky_prop != "":
-		_sky_mat.set(_sky_prop, lerpf(_base.sky_mat, _base.sky_mat * NIGHT_SKY_MAT, d))
+		var want := lerpf(_base.sky_mat, _base.sky_mat * NIGHT_SKY_MAT, d) * weather_sky
+		if needs_write(_sky_written, want, SKY_STEP * _base.sky_mat):
+			_sky_mat.set(_sky_prop, want)
+			_sky_written = want
 	if facade:
 		facade.set_shader_parameter("night", d)
 	StreetLights.glow(d)
 	TrafficCar.lights_on(d)
-	if is_inside_tree():
+	if is_inside_tree() and needs_write(_signs_d, d, SIGN_STEP):
 		Signs.night(get_tree(), d)
+		_signs_d = d
 	GameState.heat_scale = lerpf(1.0, NIGHT_HEAT, d)
