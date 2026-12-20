@@ -145,7 +145,9 @@ func _ready() -> void:
 		_flash("YOU'RE ESTABLISHED\nOwn a business and $%d banked in %d:%02d" % [GameState.GOAL_CASH, secs / 60, secs % 60], 2.5))  # then results.gd
 	cash_label.text = "$%d" % GameState.cash  # a continued run starts with its cash
 	_last_cash = GameState.cash
-	_on_heat(0.0)
+	# A continued run starts with its heat: show it, without the level-up alert (#82).
+	_last_level = GameState.heat_level()
+	_on_heat(GameState.heat)
 
 func _anchor(c: Control, preset: int, pos: Vector2, sz: Vector2) -> void:
 	c.set_anchors_preset(preset)
