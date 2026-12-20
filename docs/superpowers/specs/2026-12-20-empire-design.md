@@ -1,6 +1,6 @@
 # Lower East Side: the empire game (design)
 
-Date: 2026-12-20. Owner: TMHSDigital. Status: draft for approval.
+Date: 2026-12-20. Owner: TMHSDigital. Status: approved by the owner on 2026-12-20 (including the stash and the bust taking the goods in hand).
 
 ## Intent
 
