@@ -145,11 +145,7 @@ func _ready() -> void:
 
 	_build_timing()
 
-	GameState.cash_changed.connect(func(c):
-		cash_label.text = "$%d" % c
-		if c > _last_cash:
-			Art.play(get_tree(), "cash")
-		_last_cash = c)
+	GameState.cash_changed.connect(_on_cash)
 	GameState.heat_changed.connect(_on_heat)
 	GameState.toast.connect(show_toast)
 	GameState.busted.connect(func(lost):
@@ -158,12 +154,14 @@ func _ready() -> void:
 			timing_panel.visible = false
 			_timing_cb.call(false, false)
 		Art.play(get_tree(), "bust")
-		_flash("BUSTED\nThe cops took $%d" % lost, 3.0))
+		_screen_flash(Color(1.0, 0.15, 0.1, 0.55), 0.9)
+		_flash(bust_text(lost), 3.0))
 	GameState.goal_reached.connect(func():
 		Art.play(get_tree(), "goal")
 		var secs := int(GameState.elapsed)
 		_flash("YOU'RE ESTABLISHED\nOwn a business and $%d banked in %d:%02d" % [GameState.GOAL_CASH, secs / 60, secs % 60], 2.5))  # then results.gd
 	cash_label.text = "$%d" % GameState.cash  # a continued run starts with its cash
+	_shown_cash = GameState.cash
 	_last_cash = GameState.cash
 	# A continued run starts with its heat: show it, without the level-up alert (#82).
 	_last_level = GameState.heat_level()
@@ -184,6 +182,49 @@ func _label(size: int, color: Color) -> Label:
 	l.add_theme_constant_override("outline_size", 6)
 	add_child(l)
 	return l
+
+## The banner after a bust (#67): what the cops took, with no "$0".
+static func bust_text(lost: int) -> String:
+	return "BUSTED\nThe cops took $%d" % lost if lost > 0 else "BUSTED\nYou had no cash on you"
+
+var _cash_tween: Tween
+var _shown_cash := 0
+
+## Cash changes count up or down to the new figure, with a pulse: green and a sound for
+## money in, red for money out (#67).
+func _on_cash(c: int) -> void:
+	var gain := c > _last_cash
+	if gain:
+		Art.play(get_tree(), "cash")
+	_last_cash = c
+	if _cash_tween:
+		_cash_tween.kill()
+	cash_label.pivot_offset = cash_label.size * Vector2(1.0, 0.5)
+	cash_label.add_theme_color_override("font_color", Color(0.75, 1.0, 0.6) if gain else Color(1.0, 0.4, 0.35))
+	_cash_tween = create_tween()
+	_cash_tween.tween_method(_show_cash, _shown_cash, c, 0.35)
+	_cash_tween.parallel().tween_property(cash_label, "scale", Vector2(1.12, 1.12), 0.08)
+	_cash_tween.tween_property(cash_label, "scale", Vector2.ONE, 0.2)
+	_cash_tween.parallel().tween_callback(func(): cash_label.add_theme_color_override("font_color", CASH_COLOR)).set_delay(0.2)
+
+func _show_cash(v: int) -> void:
+	_shown_cash = v
+	cash_label.text = "$%d" % v
+
+const CASH_COLOR := Color(0.55, 0.95, 0.55)
+var _flash_rect: ColorRect
+
+## A full-screen colour that fades out over secs: a bust.
+func _screen_flash(col: Color, secs: float) -> void:
+	if _flash_rect == null:
+		_flash_rect = ColorRect.new()
+		_flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_flash_rect)
+		move_child(_flash_rect, 0)
+	_flash_rect.color = col
+	var tw := create_tween()
+	tw.tween_property(_flash_rect, "color:a", 0.0, secs).set_ease(Tween.EASE_OUT)
 
 func _on_heat(h: float) -> void:
 	heat_bar.value = h

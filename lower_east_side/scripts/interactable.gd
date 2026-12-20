@@ -41,7 +41,7 @@ func setup(title: String, color: Color, size := Vector3(1, 1, 1)) -> void:
 	if f:
 		label.font = f
 	label.position.y = size.y + 1.4
-	label.no_depth_test = true
+	label.no_depth_test = false  # titles hide behind buildings; landmarks show through (#67)
 	label.render_priority = 2
 	add_child(label)
 
@@ -68,6 +68,7 @@ func set_landmark(on: bool) -> void:
 	label.visibility_range_begin = 2.5 if on else 3.0
 	label.visibility_range_end = LANDMARK_RANGE if on else 45.0
 	label.modulate = _landmark_tint if on else Color(1, 1, 1)
+	label.no_depth_test = on
 
 func prompt(_player) -> String:
 	return ""

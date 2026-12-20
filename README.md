@@ -84,7 +84,7 @@ Every crime raises your **heat**. It starts to cool 6 seconds after your last on
 | 50 to 74 | **Wanted** | Two cops on foot come looking for you. |
 | 75 and up | **Hunted** | Four cops in the area. |
 
-If a cop catches you while you're Wanted or worse, you're **busted**: they take half your cash and your heat resets. A cop has to stay within arm's reach for a little over a second to make the arrest: the screen edges glow red and a **COP ON YOU: RUN!** meter fills while it happens, and red arrows at the screen edge point to cops close by but out of view.
+If a cop catches you while you're Wanted or worse, you're **busted**: they take half your cash and any goods in your hands, and your heat resets. A cop has to stay within arm's reach for a little over a second to make the arrest: the screen edges glow red and a **COP ON YOU: RUN!** meter fills while it happens, and red arrows at the screen edge point to cops close by but out of view.
 
 A black-and-white **patrol car** cruises the streets. Once you're Noticed, if it sees you within 30 m it lights up, whoops its siren and keeps your heat from cooling for a while. A sighting adds a little heat, but never a whole level, and at most once every 20 seconds. While you're Wanted or Hunted it heads your way and drops cops off at the curb.
 
@@ -112,7 +112,7 @@ The map ships with the repo, so the game runs offline. If `data/les.json` is mis
 
 The keyboard keys can be changed in the pause menu under Keys: select an action, then press the new key.
 
-You get up to speed and stop over a fraction of a second rather than instantly, and steer only a little in mid-jump. The right stick turns slowly near the middle, for aiming, and at full speed at the rim. The camera keeps clear of walls and passing cars: it pulls in at once when something gets in the way and eases back out afterwards.
+You get up to speed and stop over a fraction of a second rather than instantly, and steer only a little in mid-jump. On a controller, a slight push of the stick walks slowly. The view widens a little at a sprint. The right stick turns slowly near the middle, for aiming, and at full speed at the rim. The camera keeps clear of walls and passing cars: it pulls in at once when something gets in the way and eases back out afterwards.
 
 The run saves every 30 seconds and when you quit, and picks up where you left off next time, down to the goods in your hands and your heat. Esc > New run starts over. The game also pauses when its window loses focus.
 

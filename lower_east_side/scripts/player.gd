@@ -70,6 +70,11 @@ var frozen := false
 
 func _ready() -> void:
 	add_gamepad_bindings()
+	# The cops take any stolen goods along with the cash (#67).
+	GameState.busted.connect(func(_lost):
+		if carrying != "":
+			GameState.toast.emit("They took the %s too." % carrying)
+			carry(""))
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.35
@@ -109,7 +114,7 @@ func _ready() -> void:
 	_arm.add_excluded_object(get_rid())
 	_pivot.add_child(_arm)
 	_cam = Camera3D.new()
-	_cam.fov = 70
+	_cam.fov = FOV
 	_cam.far = 1500
 	_pivot.add_child(_cam)  # beside the arm, not under it, so _place_camera can smooth it
 	_cam.top_level = true  # placed in world space, at the drawn position, by _place_camera
@@ -157,6 +162,14 @@ func set_nearby(thing, inside: bool) -> void:
 		_nearby.append(thing)
 	elif not inside:
 		_nearby.erase(thing)
+
+const FOV := 70.0
+const SPRINT_FOV := 76.0
+
+## The camera's field of view for a ground speed: the base FOV up to walking pace, up to
+## SPRINT_FOV at a full sprint.
+static func sprint_fov(speed: float, walk: float, sprint: float) -> float:
+	return lerpf(FOV, SPRINT_FOV, clampf((speed - walk) / maxf(sprint - walk, 0.01), 0.0, 1.0))
 
 func carry(item: String) -> void:
 	carrying = item
@@ -218,6 +231,9 @@ func _place_camera(delta: float, drawn: Vector3) -> void:
 	_visual.position = global_transform.basis.inverse() * (drawn - global_position)
 	var pivot := Transform3D(global_transform.basis, drawn) * _pivot.transform
 	_cam.global_transform = pivot * _arm.transform * Transform3D(Basis(), Vector3(0, 0, _cam_dist))
+	# A slight widening of the view at a sprint, for a sense of speed (#67).
+	var hs := Vector2(velocity.x, velocity.z).length()
+	_cam.fov = lerpf(_cam.fov, sprint_fov(hs, walk_speed, sprint_speed), clampf(delta * 6.0, 0.0, 1.0))
 
 func _process(delta: float) -> void:
 	_place_camera(delta, drawn_position(Engine.get_physics_interpolation_fraction()))
@@ -272,7 +288,8 @@ func _physics_process(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var dir := (_pivot.global_transform.basis * Vector3(input.x, 0, input.y))
 	dir.y = 0
-	dir = dir.normalized()
+	# Keep how far the stick is pushed: a slight tilt walks slowly (#67). Keys give 1.
+	dir = dir.normalized() * minf(input.length(), 1.0)
 	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
 	var target := Vector2(dir.x, dir.z) * speed
 	var flat := Vector2(velocity.x, velocity.z)
