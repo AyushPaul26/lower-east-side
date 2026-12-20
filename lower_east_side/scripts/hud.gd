@@ -193,6 +193,7 @@ func set_spray(frac: float) -> void:
 	spray_bar.visible = frac >= 0.0
 	spray_bar.value = clampf(frac, 0.0, 1.0)
 
+const MAX_TOASTS := 4
 var _last_toast := ""
 var _last_toast_t := -10.0
 
@@ -215,6 +216,11 @@ func show_toast(text: String) -> void:
 	l.add_theme_font_size_override("font_size", 22)
 	l.add_theme_color_override("font_outline_color", Color.BLACK)
 	l.add_theme_constant_override("outline_size", 5)
+	# At most MAX_TOASTS at once, so a burst never runs off the bottom of the screen
+	# (#84): the oldest goes first.
+	var live := toast_box.get_children().filter(func(c): return not c.is_queued_for_deletion())
+	while live.size() >= MAX_TOASTS:
+		live.pop_front().queue_free()
 	toast_box.add_child(l)
 	var tw := create_tween()
 	tw.tween_interval(3.0)
@@ -228,7 +234,11 @@ func _flash(text: String, secs: float) -> void:
 	var id := _flash_id
 	center_label.text = text
 	center_label.visible = true
-	await get_tree().create_timer(secs).timeout
+	# A connection, not an await: a New run frees the HUD while the timer still runs,
+	# and a connection to a freed node simply goes away.
+	get_tree().create_timer(secs).timeout.connect(_end_flash.bind(id))
+
+func _end_flash(id: int) -> void:
 	if id == _flash_id:
 		center_label.visible = false
 

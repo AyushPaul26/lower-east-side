@@ -16,9 +16,9 @@ func _ready() -> void:
 	add_to_group("results")
 	_build()
 	visible = false
-	GameState.goal_reached.connect(func():
-		await get_tree().create_timer(DELAY, false).timeout
-		open())
+	# A connection rather than an await, so a New run that frees this screen during
+	# the delay drops it cleanly.
+	GameState.goal_reached.connect(func(): get_tree().create_timer(DELAY, false).timeout.connect(open))
 
 func _build() -> void:
 	var dim := ColorRect.new()

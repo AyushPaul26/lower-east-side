@@ -49,6 +49,7 @@ static func _add_event(action: String, ev: InputEvent) -> void:
 			return
 	InputMap.action_add_event(action, ev)
 
+var last_ground := Vector3(0, 3, 0)  # where the player last stood; a fall out of the world comes back here
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _pivot: Node3D
 var _arm: SpringArm3D  # finds how far back the camera can go; the camera itself is placed in _process
@@ -291,7 +292,11 @@ func _physics_process(delta: float) -> void:
 		Art.animate(_model, hs > 0.5, clamp(hs / 6.0, 0.7, 1.4) if hs > 0.5 else 1.0)
 	_footsteps(hs)
 
+	if is_on_floor():
+		last_ground = global_position
 	if global_position.y < -20:
-		global_position = Vector3(0, 3, 0)
+		# Back to the last place we stood, not the map origin, which can be inside a
+		# building (#84).
+		global_position = last_ground + Vector3(0, 0.5, 0)
 		velocity = Vector3.ZERO
 	_end_tick()
