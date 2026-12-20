@@ -15,6 +15,10 @@ var _model: Node3D
 var _hat: Node3D
 var _head: BoneAttachment3D
 
+## How far this cop is through an arrest, 0 to 1; the HUD shows it (#62).
+func catch_progress() -> float:
+	return clampf(_catch / CATCH_TIME, 0.0, 1.0)
+
 func _ready() -> void:
 	add_to_group("cops")
 	collision_layer = 2

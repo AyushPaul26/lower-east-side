@@ -5,6 +5,7 @@ extends CanvasLayer
 const Settings := preload("res://scripts/settings.gd")
 const Controls := preload("res://scripts/controls.gd")
 const Graffiti := preload("res://scripts/graffiti.gd")
+const CopAlert := preload("res://scripts/cop_alert.gd")
 const ZONE_WIDTH := 80.0
 const PERFECT_WIDTH := 16.0
 const ASSIST_SPEED := 0.65  # card game assist: needle at 65% speed...
@@ -46,9 +47,12 @@ var info_secs := 20.0  # the goal, controls and credits fade after this; the pau
 var _info_fading := false
 var _timing_label: Label
 var _last_level := 0
+var cop_alert: Control  # cop_alert.gd: edge markers and the bust meter (#62)
 
 func _ready() -> void:
 	add_to_group("hud")
+	cop_alert = CopAlert.new()
+	add_child(cop_alert)  # first, so every other HUD element draws over it
 	var body := Art.font()
 	if body:
 		ThemeDB.fallback_font = body

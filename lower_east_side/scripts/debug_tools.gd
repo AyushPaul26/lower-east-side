@@ -282,8 +282,37 @@ func after_spawn(placed: Dictionary, street_samples: Array, bmax: Vector2, place
 		_pose_pigeons(switches["--pose"] == "pigeons_fly")
 	if switches.get("--pose") == "wall":
 		_stand_by_wall()
+	if switches.get("--pose") == "cop_alert":
+		_pose_cop_alert()
 	if switches.get("--pose") in ["tag", "tagged"]:
 		_pose_tag(switches["--pose"] == "tagged")
+
+## --pose=cop_alert: Wanted, one cop at your shoulder partway through an arrest and
+## another close behind the camera, to show the HUD's warning (#62).
+func _pose_cop_alert() -> void:
+	GameState.heat = 60.0
+	GameState.heat_changed.emit(GameState.heat)
+	var cam := get_viewport().get_camera_3d()
+	var f := -cam.global_basis.z
+	f = Vector3(f.x, 0, f.z).normalized()
+	var right := Vector3(-f.z, 0, f.x)
+	var Cop: GDScript = load("res://scripts/cop.gd")
+	var near: CharacterBody3D = Cop.new()
+	get_parent().add_child(near)
+	near.target = player
+	near.global_position = player.global_position + right * 1.3 + f * 0.4
+	var behind: CharacterBody3D = Cop.new()
+	get_parent().add_child(behind)
+	behind.target = player
+	behind.global_position = player.global_position - f * 12.0 - right * 4.0
+	await get_tree().create_timer(0.25).timeout
+	near._catch = near.CATCH_TIME * 0.55
+	await get_tree().create_timer(0.15).timeout
+	var hud := get_tree().get_first_node_in_group("hud")
+	print("POSE cop_alert markers=%d catch=%.2f behind=%s" % [hud.cop_alert.marker_count(), hud.cop_alert.catch_progress(), behind.global_position])
+	if switches.has("--screenshot"):
+		get_viewport().get_texture().get_image().save_png(switches["--screenshot"])
+		get_tree().quit()
 
 ## --pose=pigeons: a few metres down the sidewalk from the nearest flock, looking at
 ## it. --pose=pigeons_fly: the same flock, caught taking off.
