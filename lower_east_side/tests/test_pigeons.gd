@@ -10,7 +10,18 @@ const Pigeons := preload("res://scripts/pigeons.gd")
 static func run(t: SceneTree) -> void:
 	_rules(t)
 	_flocks(t)
+	_swept(t)
 	t._finished.append(GROUP)
+
+## A sprint between two looks for threats still scares a flock it ran through (CI on a
+## slow runner once skipped past one between looks).
+static func _swept(t: SceneTree) -> void:
+	var P = load("res://scripts/pigeons.gd")
+	var hit: Vector2 = P.swept_point(Vector2(-3, 0.2), Vector2(3, 0.2), Vector2.ZERO)
+	t._check(hit.is_equal_approx(Vector2(0, 0.2)), "the closest point on the path is beside the flock (%s)" % hit)
+	t._check(P.scare_reason(Vector2.ZERO, hit, 8.0, [], [], []) == "close", "running straight through a flock between looks scares it")
+	t._check(P.swept_point(Vector2(-3, 0), Vector2(-2, 0), Vector2.ZERO).is_equal_approx(Vector2(-2, 0)), "a path that stops short ends where the player is")
+	t._check(P.swept_point(Vector2(5, 5), Vector2(5, 5), Vector2.ZERO) == Vector2(5, 5), "standing still is just the player's spot")
 
 static func _rules(t: SceneTree) -> void:
 	var at := Vector2(10, 0)

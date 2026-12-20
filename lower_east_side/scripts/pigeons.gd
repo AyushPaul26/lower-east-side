@@ -355,7 +355,19 @@ func _ok(p: Vector2) -> bool:
 
 # ---------------------------------------------------------------- threats
 
+## The point on the player's path since the last look, a to b, that came closest to c.
+## Threats are looked for every CHECK seconds; at a low frame rate a sprinting player
+## covers a couple of metres between looks and could pass right through a flock
+## unseen, so the flock judges the whole stretch, not just where the player ended up.
+static func swept_point(a: Vector2, b: Vector2, c: Vector2) -> Vector2:
+	var ab := b - a
+	var len2 := ab.length_squared()
+	if len2 < 1e-6:
+		return b
+	return a + ab * clampf((c - a).dot(ab) / len2, 0.0, 1.0)
+
 func _check_threats(pxz: Vector2, dt: float) -> void:
+	var prev := _from
 	_speed = 0.0
 	if _from != Vector2.INF and dt > 0.0:
 		_speed = pxz.distance_to(_from) / dt
@@ -382,7 +394,9 @@ func _check_threats(pxz: Vector2, dt: float) -> void:
 	for f in flocks:
 		if f.state != GROUND and f.state != LANDING:
 			continue
-		var why := scare_reason(f.c, pxz, _speed, cars, chase, crime)
+		# Along the path walked since the last look (not across a teleport).
+		var at := swept_point(prev, pxz, f.c) if prev != Vector2.INF and _speed > 0.0 else pxz
+		var why := scare_reason(f.c, at, _speed, cars, chase, crime)
 		if why != "":
 			var from := pxz
 			if why == "car":
