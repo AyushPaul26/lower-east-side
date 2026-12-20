@@ -72,7 +72,7 @@ func _ready() -> void:
 	QuietRun.engage(switches)  # tests, screenshots and benchmarks: muted, unfocused, off-screen
 	get_window().size_changed.connect(_fit_ui)
 	_fit_ui()
-	_saving = not (switches.has("--autotest") or switches.has("--pose") or switches.has("--screenshot"))
+	_saving = saves_run(switches)
 	# --rain (or --rain=0.5) holds a shower; screenshot poses and benchmarks stay dry without it.
 	if switches.has("--rain"):
 		_rain_switch = 1.0 if switches["--rain"] is bool else clampf(float(switches["--rain"]), 0.0, 1.0)
@@ -118,6 +118,12 @@ static func ui_scale(window_size: Vector2i) -> float:
 
 func _fit_ui() -> void:
 	get_window().content_scale_factor = ui_scale(get_window().size)
+
+## Whether a run started with these debug switches reads and writes the player's save.
+## Only a normal launch does, and --continue-check, which points SaveGame at a scratch
+## file. Tests, screenshots, poses, --time, --rain and --bench never touch it (#63).
+static func saves_run(switches: Dictionary) -> bool:
+	return switches.has("--continue-check") or not QuietRun.is_quiet_run(switches)
 
 ## Continues the saved run if there is one, otherwise starts a new one. Either way
 ## the run's seed drives placement (through _rng only, so nothing else that draws
