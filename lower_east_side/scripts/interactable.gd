@@ -55,12 +55,19 @@ const LANDMARK_PIXEL := 0.0011  # with fixed_size: about 26 px a line at 1600x90
 const LANDMARK_RANGE := 90.0
 
 func make_landmark(height: float, tint := Color(1, 1, 1)) -> void:
-	label.fixed_size = true
-	label.pixel_size = LANDMARK_PIXEL
-	label.visibility_range_begin = 2.5
-	label.visibility_range_end = LANDMARK_RANGE
 	label.position.y = height
-	label.modulate = tint
+	_landmark_tint = tint
+	set_landmark(true)
+
+var _landmark_tint := Color(1, 1, 1)
+
+## Switches the title between landmark style and the ordinary one set up in setup().
+func set_landmark(on: bool) -> void:
+	label.fixed_size = on
+	label.pixel_size = LANDMARK_PIXEL if on else 0.007
+	label.visibility_range_begin = 2.5 if on else 3.0
+	label.visibility_range_end = LANDMARK_RANGE if on else 45.0
+	label.modulate = _landmark_tint if on else Color(1, 1, 1)
 
 func prompt(_player) -> String:
 	return ""

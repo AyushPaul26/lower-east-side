@@ -29,6 +29,8 @@ func _ready() -> void:
 	setup("%s\nFOR SALE $%d" % [business_name, price], Color(0.3, 0.55, 0.8), Vector3(2.0, 2.6, 0.6))
 	marker.visible = false
 	make_landmark(5.4, Color(1.0, 0.93, 0.6))
+	add_to_group("businesses")
+	_refresh.call_deferred()  # once every business is placed, pick the landmark
 	body_entered.connect(func(b): if b.has_method("set_nearby"): _guest = b)
 	body_exited.connect(func(b): if b == _guest: _guest = null)
 	var front := Art.bodega_front(front_title, awning, board, stand)
@@ -72,7 +74,8 @@ func use(_player) -> void:
 			GameState.toast.emit("You own the %s. It earns while you're out." % business_name.to_lower())
 			GameState.add_business(business_name)
 			marker.mesh.material.albedo_color = Color(0.25, 0.75, 0.4)
-			_refresh()
+			for b in get_tree().get_nodes_in_group("businesses"):
+				b._refresh()  # the next one for sale becomes the landmark
 		return
 	if register > 0:
 		var amt := register
@@ -104,5 +107,17 @@ func _process(delta: float) -> void:
 			_full_told = true
 			GameState.toast.emit("The %s register is full ($%d). Go collect." % [business_name.to_lower(), register_cap])
 
+## The business a player should look for next: the cheapest one not yet owned. Only
+## it and the ones you own get the big landmark title, so three FOR SALE signs don't
+## shout at once.
+static func next_for_sale(all: Array) -> Node:
+	var best: Node = null
+	for b in all:
+		if not b.owned and (best == null or b.price < best.price):
+			best = b
+	return best
+
 func _refresh() -> void:
+	if is_inside_tree():
+		set_landmark(owned or next_for_sale(get_tree().get_nodes_in_group("businesses")) == self)
 	label.text = "%s (yours)\nregister: $%d" % [business_name, register] if owned else "%s\nFOR SALE $%d" % [business_name, price]

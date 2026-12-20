@@ -5,10 +5,22 @@ extends RefCounted
 const GROUP := "landmarks"
 
 static func run(t: SceneTree) -> void:
-	var biz: Node3D = load("res://scripts/business.gd").new()
-	t.root.add_child(biz)
-	t._check(biz.label.fixed_size and biz.label.visibility_range_end >= 80.0, "a business's FOR SALE title reads from across the street")
-	biz.free()
+	var B = load("res://scripts/business.gd")
+	var cheap: Node3D = B.new()
+	var dear: Node3D = B.new()
+	dear.price = 1500
+	t.root.add_child(cheap)
+	t.root.add_child(dear)
+	cheap._refresh()
+	dear._refresh()
+	t._check(cheap.label.fixed_size and cheap.label.visibility_range_end >= 80.0, "the next business for sale reads from across the street")
+	t._check(not dear.label.fixed_size, "a dearer business for sale keeps the ordinary title, so they don't all shout")
+	cheap.restore(true, 0)
+	dear._refresh()
+	t._check(cheap.label.fixed_size and dear.label.fixed_size, "once the first is owned, the next one for sale becomes the landmark")
+	t._check(B.next_for_sale([cheap, dear]) == dear, "the next for sale is the cheapest not owned")
+	cheap.free()
+	dear.free()
 	var fence: Node3D = load("res://scripts/fence.gd").new()
 	t.root.add_child(fence)
 	t._check(fence.label.fixed_size, "the fence's title reads from afar")
