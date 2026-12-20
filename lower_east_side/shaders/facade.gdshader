@@ -31,6 +31,76 @@ void vertex() {
 	vcol = COLOR.rgb;
 }
 
+// Shop interiors (#65): each lit shopfront is a box room behind the glass, traced per
+// pixel from the camera ray ("interior mapping"), so the shelves, ceiling lights and
+// floor move with parallax instead of being painted flat on the pane.
+
+// Shelving on a wall: boards every 0.46 m up to about 2 m, stocked with packages of
+// varied width, height and colour per shop. a: metres along the wall, y: height.
+vec3 shop_shelves(float a, float y, float cell, float shop, float seed, vec3 room) {
+	if (y < 0.25 || y > 2.09) {
+		return room;
+	}
+	float row = floor((y - 0.25) / 0.46);
+	float ry = fract((y - 0.25) / 0.46);
+	vec3 c = room * 0.8;
+	float w = mix(0.1, 0.24, fract(shop * 13.0));
+	vec2 id = vec2(floor(a / w), row + cell * 7.0);
+	float gh = hash(id + seed * 5.0);
+	float gw = fract(a / w);
+	float top = 0.08 + mix(0.35, 0.82, hash(id + seed * 11.0));
+	vec3 goods = 0.5 + 0.5 * cos(6.2831 * (shop + 0.4 * gh + vec3(0.0, 0.33, 0.67)));
+	goods = to_lin(mix(vec3(0.45), goods, 0.5) * 0.48);  // colours picked in sRGB
+	goods *= 0.75 + 0.25 * smoothstep(top - 0.1, top, ry);  // lit tops
+	float item = step(0.16, gh) * step(0.07, gw) * step(gw, 0.93) * step(0.07, ry) * step(ry, top);
+	c = mix(c, goods, item);
+	c = mix(c, vec3(0.07, 0.055, 0.04), step(ry, 0.06));  // the shelf board
+	return c;
+}
+
+// The colour seen through the glass at wall point (u, v) along world ray d.
+vec3 shop_interior(float u, float v, vec3 dw, vec2 t, vec2 n2, float seed, float fh) {
+	float cell = floor(u / 6.0);
+	float shop = hash(vec2(cell, seed + 21.0));
+	float x0 = 0.45;
+	float x1 = 5.91;
+	float y0 = 0.125 * fh;
+	float y1 = 0.695 * fh;
+	float depth = mix(3.5, 6.5, hash(vec2(cell, seed + 3.0)));
+	vec3 d = vec3(dot(dw.xz, t), dw.y, -dot(dw.xz, n2));
+	d.z = max(d.z, 0.02);
+	vec3 p = vec3(fract(u / 6.0) * 6.0, v, 0.0);
+	float sb = depth / d.z;
+	float sx = abs(d.x) < 1e-4 ? 1e6 : ((d.x > 0.0 ? x1 : x0) - p.x) / d.x;
+	float sy = abs(d.y) < 1e-4 ? 1e6 : ((d.y > 0.0 ? y1 : y0) - p.y) / d.y;
+	float s = min(sb, min(sx, sy));
+	vec3 h = p + d * s;
+	vec3 room = to_lin(vec3(0.3, 0.27, 0.24) + 0.1 * vec3(shop, fract(shop * 3.0), fract(shop * 5.0)));
+	vec3 c;
+	if (s == sy && d.y > 0.0) {
+		// Ceiling: rows of fluorescent tubes across the room.
+		float tube = step(abs(fract(h.z / 1.7) - 0.5), 0.05) * step(0.9, h.x) * step(h.x, 5.4);
+		c = mix(room * 0.7, vec3(2.0, 1.9, 1.65), tube);
+	} else if (s == sy) {
+		// Floor tiles.
+		float chk = mod(floor(h.x / 0.4) + floor(h.z / 0.4), 2.0);
+		c = mix(vec3(0.016, 0.015, 0.014), vec3(0.03, 0.029, 0.026), chk);
+	} else if (s == sb) {
+		c = shop_shelves(h.x, h.y, cell, shop, seed, room);
+	} else {
+		c = shop_shelves(h.z + (d.x > 0.0 ? 20.0 : 40.0), h.y, cell, shop, seed, room) * 0.75;
+	}
+	// A counter just inside the glass, up to hip height, on the left of the shop.
+	float sc = 0.7 / d.z;
+	vec3 hc = p + d * sc;
+	if (sc < s && hc.y < 1.0 && hc.x > 1.0 && hc.x < 3.2) {
+		c = vec3(0.04, 0.022, 0.012) * (0.7 + 0.3 * step(0.95, hc.y));
+	}
+	// Light: dimmer low down, and toward the sides of the room.
+	c *= mix(0.6, 1.0, smoothstep(y0, y1, h.y));
+	return c;
+}
+
 void fragment() {
 	vec3 base = to_lin(vcol);
 	if (abs(wnrm.y) > 0.6) {
@@ -98,42 +168,10 @@ void fragment() {
 					glass = true;
 					// Lit or dark per whole shopfront, so each room reads as one space.
 					if (hash(vec2(floor(u / 6.0), seed + 9.0)) > 0.4) {
-						// Open, lit shop seen through the glass: dark room, a bright ceiling
-						// light strip, shelves stocked with coloured goods, a counter in front.
-						vec3 room = vec3(0.07, 0.055, 0.04);
-						float lamp = smoothstep(0.6, 0.64, fy) * (1.0 - smoothstep(0.66, 0.69, fy));
-						float shelfy = fract((fy - 0.18) / 0.14);
-						float shelf = step(shelfy, 0.12) * step(0.18, fy) * step(fy, 0.6);
-						// Goods: narrow packages of varied height standing on each shelf,
-						// muted colours with gaps between them, not a flat colour grid.
-						// Each shop gets its own stock: item width, height range and palette.
-						float shop = hash(vec2(floor(u / 6.0), seed + 21.0));
-						float cols = mix(7.0, 20.0, shop);
-						vec2 cell = vec2(floor(u * cols), floor((fy - 0.18) / 0.14));
-						float gh = hash(cell + seed * 5.0);
-						float gw = fract(u * cols);
-						float top = mix(0.35, 0.55, fract(shop * 7.0)) + 0.35 * hash(cell + seed * 11.0);
-						vec3 goods = 0.5 + 0.5 * cos(6.2831 * (shop + 0.35 * gh + vec3(0.0, 0.33, 0.67)));
-						goods *= 0.75 + 0.25 * step(0.5, fract(shelfy * 3.0 + gh));
-						float item = step(0.22, gh) * step(0.12, gw) * step(gw, 0.88)
-							* step(0.14, shelfy) * step(shelfy, top) * step(fy, 0.6) * step(0.18, fy);
-						float counter = step(fy, 0.22) * step(0.125, fy);
-						col = room;
-						col = mix(col, mix(vec3(0.3), goods, 0.45) * 0.3, item);
-						col = mix(col, vec3(0.25, 0.18, 0.1), shelf);
-						col = mix(col, vec3(0.16, 0.11, 0.07), counter);
-						vec3 light = vec3(1.0, 0.88, 0.65);
-						col = mix(col, light, lamp);
-						// Depth: the side walls of the room fall off into shadow at the
-						// edges of the pane, and the light pools in the middle.
-						float lx = clamp((fract(u / 6.0) - 0.075) / 0.91, 0.0, 1.0);
-						float ly = clamp((fy - 0.125) / 0.57, 0.0, 1.0);
-						float inner = smoothstep(0.0, 0.16, lx) * smoothstep(0.0, 0.16, 1.0 - lx);
-						float pool = 1.0 - 0.55 * pow(abs(lx - 0.5) * 2.0, 2.0);
-						vec3 side = room * (0.35 + 0.65 * ly);
-						col = mix(side, col, inner) * pool;
-						col *= mix(0.55, 1.0, smoothstep(0.0, 0.25, ly));  // floor in shade
-						glow = col * (0.7 + 1.5 * lamp) * (0.35 + 0.65 * inner);
+						// Open, lit shop seen through the glass: a room traced behind the pane.
+						vec3 inside = shop_interior(u, v, normalize(wpos - CAMERA_POSITION_WORLD), t, n2, seed, floor_h);
+						col = inside * 0.12;
+						glow = inside * 0.9;
 					}
 				}
 				brick = false;
