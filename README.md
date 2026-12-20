@@ -64,7 +64,7 @@ You start with nothing. **Own a business and bank $2,000 to win.**
 |---|---|---|
 | **Car break-ins** | Walk up to a parked car and press E. You come away with a stereo, a laptop bag, a phone, a GPS unit or a sunglasses case. The car is back 75 seconds later. About one car in four has a blinking red alarm light: it gives a laptop bag or a phone, but the alarm adds more than twice the heat. | Loot to sell |
 | **The fence** | Sell whatever you're carrying, no questions asked. He's a long walk from where you start. Every 3 minutes he asks for one item and pays double for it; his prompt says which. | $60 to $440 an item |
-| **Find the Queen** | A street card game with a timing bar. Green wins, yellow wins big, anything else loses. The dealer won't play while the cops are after you. | $55, or $90 on yellow |
+| **Find the Queen** | A street card game with a timing bar. Green wins, yellow wins big, anything else loses. It draws heat, more on a loss than a win, and the dealer won't play while the cops are after you. | $55, or $90 on yellow |
 | **Street dice** | A dice game on a stoop. Pick a stake of $25, $50 or $100, then roll two dice: 7 or 11 wins, 2, 3 or 12 loses, and any other total is the point, rolled again until it comes back (win) or a 7 (lose). Win or lose, it draws heat, and nobody plays while the cops are after you. | Your stake, or you lose it |
 | **Package runs** | A courier on the sidewalk hands you a package and names a drop-off 120 to 300 m away. Get it there before the clock in the corner runs out; the arrow shows the way. It draws a little heat, he won't deal while the cops are after you, and he has one run at a time, with 45 seconds between them. Late or busted, the package is gone. | $120 to $200, more for the longer runs |
 | **Pickpocketing** | Come up behind or beside someone strolling the sidewalk and press E to lift their wallet. Not from the front, not on someone running, and each person has a 3-minute cooldown. Hang about in front of someone, or by someone you've already robbed, and the game tells you why there's no wallet. It draws a little heat; one time in four they notice and run, which adds more, and more again with a cop close by. The slowest money in the game, but the heat fades faster than it builds. | $10 to $30 |
@@ -142,11 +142,11 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`street_lights.gd`](lower_east_side/scripts/street_lights.gd) | Street lamps that glow at night; only the nearest few cast real light |
 | [`cop_director.gd`](lower_east_side/scripts/cop_director.gd) | Sends cops in, or away, as your heat changes, and runs the patrol car |
 | [`patrol_car.gd`](lower_east_side/scripts/patrol_car.gd) | The police cruiser: drives like traffic, spots you when you're Noticed or worse, flashes its lights, whoops its siren and drops cops at the curb |
-| [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts, run counts and the goal |
+| [`game_state.gd`](lower_east_side/scripts/game_state.gd) | Cash, heat, busts, run counts and the goal; the `GameState` autoload every script reads |
 | [`player.gd`](lower_east_side/scripts/player.gd) | Movement, camera and controller bindings |
 | [`hud.gd`](lower_east_side/scripts/hud.gd) | Cash, heat, prompts and the card game's timing bar |
 | [`street_dice.gd`](lower_east_side/scripts/street_dice.gd) | The dice stoop; its panel is `dice_panel.gd` and its rules `dice_rules.gd` |
-| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to a drop-off, the fence, a business or a car to break into |
+| [`waypoint.gd`](lower_east_side/scripts/waypoint.gd) | The arrow to a drop-off, the fence, a business, a car to break into or a gate to tag |
 | [`courier.gd`](lower_east_side/scripts/courier.gd) | The courier contact, package runs and their drop-offs |
 | [`pickpocket.gd`](lower_east_side/scripts/pickpocket.gd) | Lifting a wallet from someone on the sidewalk |
 | [`graffiti.gd`](lower_east_side/scripts/graffiti.gd) | Tag spots: finding the gates, spraying, pay and heat; `shaders/graffiti.gdshader` draws the shutter, chalk and tag |
@@ -157,7 +157,14 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings, key bindings and the best time, kept in `settings.cfg` |
 | [`save_game.gd`](lower_east_side/scripts/save_game.gd) | Saving and continuing a run |
 | [`results.gd`](lower_east_side/scripts/results.gd) | The results screen after the goal |
-| [`debug_tools.gd`](lower_east_side/scripts/debug_tools.gd) | The autotest and screenshot poses (debug builds only) |
+| [`debug_tools.gd`](lower_east_side/scripts/debug_tools.gd) | The autotest, continue check, screenshot poses and bench (debug builds only); the only script that reads the command line |
+| [`interactable.gd`](lower_east_side/scripts/interactable.gd) | The base for everything you press E at: its use area, prompt and floating title |
+| [`business.gd`](lower_east_side/scripts/business.gd), [`fence.gd`](lower_east_side/scripts/fence.gd), [`card_table.gd`](lower_east_side/scripts/card_table.gd), [`car_target.gd`](lower_east_side/scripts/car_target.gd) | The businesses, the fence, the card game and the parked cars (with their alarms) |
+| [`cop.gd`](lower_east_side/scripts/cop.gd), [`cop_alert.gd`](lower_east_side/scripts/cop_alert.gd) | A cop on foot and its arrest; the HUD's bust meter and arrows to cops out of view |
+| [`traffic_car.gd`](lower_east_side/scripts/traffic_car.gd) | Traffic: driving the street network, horns, brake lights and turn signals |
+| [`map_data.gd`](lower_east_side/scripts/map_data.gd) | Checks and reads the OpenStreetMap JSON |
+| [`art.gd`](lower_east_side/scripts/art.gd), [`controls.gd`](lower_east_side/scripts/controls.gd) | Shared materials, models, fonts and sounds; the key and button names shown in prompts |
+| [`quiet_run.gd`](lower_east_side/scripts/quiet_run.gd) | Keeps test, screenshot and bench runs muted, unfocused and off-screen |
 
 To play a different part of the city, change `BBOX` at the top of `city_builder.gd`, then delete `data/les.json` and the cached copy (in Godot: Project > Open User Data Folder > `les_cache.json`).
 
@@ -179,7 +186,7 @@ Every new run prints the seed its layout came from (`RUN new seed=...`); `-Seed`
 
 Screenshots and `-Bench` need the GPU renderer, so they open a window, but a quiet one: no audio driver, created without focus at 160x90 in a corner, then moved off every screen and grown to 1600x900 by the game before it renders anything you keep (a small corner for a few seconds of loading is all that shows). The game also guards itself: any test, screenshot or bench switch mutes every audio bus, ignores the saved fullscreen setting, never captures the mouse and parks a window off-screen (`scripts/quiet_run.gd`), even when launched by hand.
 
-These are the headless commands the script runs; CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1:
+These are the headless commands the script runs (it also adds `--audio-driver Dummy` and a 300 s timeout); CI runs them on every push and pull request, on Godot 4.5.2 and 4.7.1:
 
 ```sh
 # Unit tests: game rules, map data checks, card timing and assist, cop spawns and counts, settings, pause, saves, waypoint, results, keys, street dice, businesses, card game outcomes, car break-ins and the fence, the pizzeria, car alarms, laying low, the fence's wanted item, pedestrians, day and night, package runs, witnesses, street lamps and car lights, rain showers, pickpocketing, walkers in the rain and pickpocket pay, graffiti tags, car horns, brake lights and turn signals, no honking at the sidewalk, pickpocket hints, gates left and the spray hiss, the patrol car, pigeons
@@ -229,6 +236,10 @@ There are more debug switches, such as screenshot poses, in [`lower_east_side/RE
 ## Contributing
 
 Pull requests are welcome. Issues labelled [good first issue](https://github.com/TMHSDigital/lower-east-side/issues?q=is%3Aopen+label%3A%22good+first+issue%22) are small and come with the files to look at. Before you open a PR, run `./tools/test.ps1`. If you change gameplay, add a check to the autotest or a unit test that would catch it breaking.
+
+- `tools/test.ps1` needs PowerShell 7 on **Windows** (it hides and parks the game window with Windows APIs). On Linux or macOS, run the headless commands under [Tests](#tests) directly, as CI does; screenshots and the bench aren't available there yet.
+- Don't commit changes to `project.godot`, `.uid` files or `.import` churn: opening the project in a newer editor rewrites them. Stage your files by path (`git add path/to/file`), not with `git add -A`.
+- The project targets Godot 4.5; use 4.5 APIs only. CI also runs 4.7.1.
 
 <a id="license"></a>
 

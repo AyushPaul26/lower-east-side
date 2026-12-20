@@ -1,9 +1,14 @@
 extends Node
 ## Debug-only hooks, driven by command-line switches after `--`:
 ##   --autotest           play through the loop headless and exit 1 on any failure
-##   --continue-check     buy the bodega, save, restart the scene from the save and
-##                        check the bodega comes back in the same place (exit 1 if not)
-##   --pose=edge|traffic|cards|courier|package|wall|witness|street|lamp|tag|tagged   stand somewhere useful for a screenshot
+##   --continue-check     buy the businesses, save, restart the scene from the save and
+##                        check the run comes back the same: businesses, registers, cash,
+##                        goods, heat, package, tags and looted cars (exit 1 if not)
+##   --pose=edge|traffic|cards|courier|package|wall|witness|street|lamp|tag|tagged|
+##          pigeons|pigeons_fly|cop_alert|patrol|patrol_lights   stand somewhere useful for a screenshot
+##                        (patrol poses are run by cop_director.gd, given the pose by main.gd)
+##   --rain[=x]           hold a shower of strength x (default 1) for a screenshot or bench
+##   --seed=N             build a new run from seed N (every new run prints its seed)
 ##   --screenshot=out.png save a frame and quit
 ##   --time=day|dusk|night  set the clock before the screenshot or benchmark
 ##   --bench              after warm-up, average frame time, GPU time and draw calls

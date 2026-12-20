@@ -9,8 +9,9 @@ extends Node3D
 ##   road_grid.gd     street segments with a lookup grid
 ##   placement.gd     curbside and parking spots, open-ground checks
 ##   signs.gd         street-corner and shop signs
-##   cop_director.gd  cops on foot, by heat level
+##   cop_director.gd  cops on foot by heat level, and the patrol car
 ##   debug_tools.gd   autotest, screenshot poses (debug builds only)
+## and one script per hustle, business and piece of street life; the README lists them.
 
 const OVERPASS_URL := "https://overpass-api.de/api/interpreter"
 const BUNDLED_PATH := "res://data/les.json"
