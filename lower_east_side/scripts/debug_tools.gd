@@ -8,8 +8,8 @@ extends Node
 ##          pigeons|pigeons_fly|cop_alert|patrol|patrol_lights   stand somewhere useful for a screenshot
 ##                        (patrol poses are run by cop_director.gd, given the pose by main.gd)
 ##   --rain[=x]           hold a shower of strength x (default 1) for a screenshot or bench
-##   --seed=N             start a new run with seed N: its weather, car alarms, tag spots
-##                        and the fence's wanted item (every new run prints its seed; the
+##   --seed=N             start a new run with seed N: its weather, car alarms and the
+##                        fence's wanted item (every new run prints its seed; the
 ##                        map layout is fixed by world.gd and never changes)
 ##   --screenshot=out.png save a frame and quit
 ##   --time=day|dusk|night  set the clock before the screenshot or benchmark

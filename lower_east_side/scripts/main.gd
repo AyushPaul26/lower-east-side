@@ -461,8 +461,8 @@ static func _xz_text(p: Vector2) -> String:
 	return "(%d,%d)" % [roundi(p.x), roundi(p.y)]
 
 ## The crew's tag spots: shut storefronts on the main streets, clear of shop signs,
-## street signs and gameplay. They draw from their own generator, seeded by the run,
-## so they move nothing else and a continued run finds them where they were.
+## street signs and gameplay. They draw from the fixed world's "tags" generator
+## (world.gd), so they are the same every run and saved tags find their gates.
 func _place_tags(shop_signs: Node3D) -> Array:
 	var avoid := []
 	for l in shop_signs.get_children():
@@ -473,8 +473,7 @@ func _place_tags(shop_signs: Node3D) -> Array:
 		elif n is Label3D and n.is_in_group("street_sign_text"):
 			avoid.append(Vector3(n.global_position.x, n.global_position.z, Graffiti.SIGN_CLEAR))
 	var cands := Graffiti.candidate_fronts(_builder.shop_edges, _places.on_road, _places.is_open, _builder.street_samples, avoid)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = GameState.run_seed + 7919
+	var rng := World.rng_for("tags")
 	var spots := []
 	for c in Graffiti.choose(cands, _spawn_xz, Graffiti.SPOTS, rng):
 		var spot := Graffiti.new()

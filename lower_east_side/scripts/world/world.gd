@@ -6,10 +6,18 @@ extends RefCounted
 ## vary between runs: weather, car alarms, the fence's wanted item.
 
 ## Chosen so that every place in places.gd finds a spot and the autotest passes.
-const SEED := 1
+const SEED := 3
 
-## A fresh generator for one place, the same on every launch.
+## A fresh generator for one place, the same on every launch and every Godot
+## version: seeded by our own hash, never the engine's, which may change.
 static func rng_for(place_id: String) -> RandomNumberGenerator:
 	var r := RandomNumberGenerator.new()
-	r.seed = hash([SEED, place_id])
+	r.seed = fnv1a_32(("%d:%s" % [SEED, place_id]).to_utf8_buffer())
 	return r
+
+## FNV-1a, 32 bits, over bytes: a small fixed hash, always 0..2^32-1.
+static func fnv1a_32(bytes: PackedByteArray) -> int:
+	var h := 0x811c9dc5
+	for b in bytes:
+		h = ((h ^ b) * 0x01000193) & 0xffffffff
+	return h

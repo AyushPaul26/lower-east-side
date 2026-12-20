@@ -121,7 +121,7 @@ function Get-PoseArgs {
 
 ## -Seed N replays one run's seed: the autotest and continue check print the seed they
 ## used ("RUN new seed=...") so a failure can be run again with the same weather, car
-## alarms, tag spots and fence item (#96). The map layout is fixed and needs no seed.
+## alarms and fence item (#96). The map layout is fixed and needs no seed.
 function Get-SeedArgs {
 	if ($Seed -ge 0) { return @("--seed=$Seed") }
 	return @()

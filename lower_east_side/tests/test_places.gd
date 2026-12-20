@@ -16,9 +16,14 @@ static func run(t: SceneTree) -> void:
 	var b: int = World.rng_for("bodega").randi()
 	t._check(a == b, "a place's generator is the same every launch")
 	t._check(World.rng_for("bodega").randi() != World.rng_for("fence").randi(), "places have their own generators")
-	# Pinned, so CI (Godot 4.5 and 4.7) catches an engine whose hash would give players another map.
-	t._check(World.SEED != 1 or a == 3676628684, "the bodega's generator gives the same numbers on every Godot version (%d)" % a)
+	# world.gd's own FNV-1a hash, not the engine's, so every Godot version builds the same map.
+	# Expected values from an independent Python implementation and the published test vector.
+	t._check(World.fnv1a_32("a".to_utf8_buffer()) == 0xe40c292c, "FNV-1a matches its published test vector for \"a\"")
+	t._check(World.fnv1a_32("1:bodega".to_utf8_buffer()) == 3291383682, "FNV-1a of \"1:bodega\" is 3291383682")
+	t._check(World.fnv1a_32("1:fence".to_utf8_buffer()) == 2376234995, "FNV-1a of \"1:fence\" is 2376234995")
+	t._check(World.fnv1a_32(PackedByteArray()) == 0x811c9dc5, "FNV-1a of nothing is its offset basis")
 	t._check(World.rng_for("car_0").randi() != World.rng_for("car_1").randi(), "each parked car has its own generator")
+	t._check(World.rng_for("tags").randi() == World.rng_for("tags").randi(), "the tag gates come from the fixed world too")
 	var run_seed_before: int = gs.run_seed
 	gs.run_seed = run_seed_before + 1
 	t._check(World.rng_for("bodega").randi() == a, "a run's seed moves no place")

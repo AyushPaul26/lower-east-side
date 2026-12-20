@@ -34,7 +34,7 @@ var deliveries := 0
 var wallets := 0  # wallets lifted (pickpocket.gd)
 var tags: Array[Vector2] = []  # where the crew's tags are up (graffiti.gd's spots), saved with the run
 var heat_scale := 1.0  # share of a crime's heat that counts; day_night.gd lowers it at night
-var run_seed := 0  # weather, car alarms, tag spots and the fence's wanted item; places come from world.gd
+var run_seed := 0  # weather, car alarms and the fence's wanted item; places come from world.gd
 var _since_crime := 999.0
 var _bust_grace := 0.0
 

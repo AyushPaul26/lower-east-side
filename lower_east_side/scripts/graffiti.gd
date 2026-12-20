@@ -170,7 +170,7 @@ static func candidate_fronts(shop_edges: Array, on_road: Callable, is_open: Call
 	return out
 
 ## Up to count fronts MIN_D to MAX_D from origin and SPACING apart, in an order
-## drawn from rng, so a run's seed decides them.
+## drawn from rng (main.gd passes the fixed world's "tags" generator).
 static func choose(cands: Array, origin: Vector2, count: int, rng: RandomNumberGenerator) -> Array:
 	var pool := cands.filter(func(c): return c.stand.distance_to(origin) >= MIN_D and c.stand.distance_to(origin) <= MAX_D)
 	for i in range(pool.size() - 1, 0, -1):
