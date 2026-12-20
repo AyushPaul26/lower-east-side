@@ -28,6 +28,7 @@ var heat_label: Label
 var package_label: Label
 var spray_bar: ProgressBar
 var tags_label: Label
+var goal_label: Label  # progress toward the goal, until it's reached (#68)
 var prompt_label: Label
 var info_label: Label
 var toast_box: VBoxContainer
@@ -47,6 +48,10 @@ var info_secs := 20.0  # the goal, controls and credits fade after this; the pau
 var _info_fading := false
 var _timing_label: Label
 var _last_level := 0
+var _heat_fill: StyleBoxFlat
+## The heat bar's fill per level: Calm, Noticed, Wanted, Hunted.
+const HEAT_COLORS := [Color(0.95, 0.75, 0.2), Color(0.98, 0.55, 0.12), Color(0.92, 0.25, 0.12), Color(0.85, 0.08, 0.2)]
+const HEAT_NAMES := ["Calm", "Noticed", "Wanted: cops on foot", "Hunted: every cop in the area"]
 var cop_alert: Control  # cop_alert.gd: edge markers and the bust meter (#62)
 
 func _ready() -> void:
@@ -71,15 +76,23 @@ func _ready() -> void:
 	heat_bar.show_percentage = false
 	heat_bar.max_value = 100
 	_anchor(heat_bar, Control.PRESET_TOP_RIGHT, Vector2(-260, 84), Vector2(240, 14))  # clear of the cash digits
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color(0.9, 0.25, 0.15)
-	heat_bar.add_theme_stylebox_override("fill", fill)
+	_heat_fill = StyleBoxFlat.new()
+	_heat_fill.bg_color = HEAT_COLORS[0]
+	heat_bar.add_theme_stylebox_override("fill", _heat_fill)
 	var track := StyleBoxFlat.new()
 	track.bg_color = Color(0.1, 0.1, 0.1, 0.75)
 	track.border_color = Color(1, 1, 1, 0.5)
 	track.set_border_width_all(1)
 	heat_bar.add_theme_stylebox_override("background", track)
 	add_child(heat_bar)
+	# Where Noticed, Wanted and Hunted start (#69).
+	for at in [25.0, 50.0, 75.0]:
+		var tick := ColorRect.new()
+		tick.color = Color(1, 1, 1, 0.7)
+		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tick.position = Vector2(240.0 * at / 100.0 - 1.0, -3.0)
+		tick.size = Vector2(2, 20)
+		heat_bar.add_child(tick)
 	heat_label = _label(18, Color(1, 0.8, 0.7))
 	_anchor(heat_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 102), Vector2(240, 24))
 	heat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -87,6 +100,9 @@ func _ready() -> void:
 	_anchor(package_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 128), Vector2(240, 30))
 	package_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	package_label.visible = false
+	goal_label = _label(17, Color(0.9, 0.9, 0.82))
+	_anchor(goal_label, Control.PRESET_TOP_RIGHT, Vector2(-440, 128), Vector2(420, 24))
+	goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	tags_label = _label(18, Color(0.95, 0.55, 0.85))  # the crew's gates tagged so far (graffiti.gd)
 	_anchor(tags_label, Control.PRESET_TOP_RIGHT, Vector2(-260, 128), Vector2(240, 24))
 	tags_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -174,23 +190,51 @@ func _on_heat(h: float) -> void:
 	var lvl := GameState.heat_level()
 	if lvl > _last_level:
 		Art.play(get_tree(), "alert")
+	elif lvl <= 1 and _last_level >= 2:
+		show_toast("You lost them. Keep your head down and the heat fades.")  # #69
 	_last_level = lvl
-	heat_label.text = ["Calm", "Noticed", "Wanted: cops on foot", "Hunted: every cop in the area"][GameState.heat_level()]
+	_heat_fill.bg_color = HEAT_COLORS[lvl]
+	heat_label.text = heat_text(lvl, GameState.heat_cooling())
+
+## The heat label: the level, and "cooling" once heat is fading on its own (#69).
+static func heat_text(level: int, cooling: bool) -> String:
+	return HEAT_NAMES[level] + ("  (cooling)" if cooling and level > 0 else "")
 
 func set_prompt(text: String) -> void:
 	prompt_label.text = text
 
-## The crew's gates, n = Vector2i(tagged, total), under the heat (below a package
-## run's clock while one is on). Hidden when the run has no gates.
+## The goal line: cash toward GOAL_CASH and whether a business is owned yet, in words
+## as well as colour (#68).
+static func goal_text(cash: int, owned: int, goal_cash: int) -> String:
+	var money := "$%s / $%s" % [_commas(cash), _commas(goal_cash)]
+	return "GOAL  %s  +  %s" % [money, "BUSINESS OWNED" if owned > 0 else "OWN A BUSINESS"]
+
+static func _commas(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.right(3) + out
+		s = s.left(s.length() - 3)
+	return ("-" if n < 0 else "") + s + out
+
+## The crew's gates, n = Vector2i(tagged, total). Hidden when the run has no gates.
 func _show_tags(n: Vector2i) -> void:
 	tags_label.visible = n.y > 0
-	if not tags_label.visible:
-		return
-	tags_label.text = "%s TAGS  %d/%d" % [Graffiti.CREW, n.x, n.y]
-	var top := 162.0 if package_label.visible else 128.0
-	if tags_label.offset_top != top:
-		tags_label.offset_top = top
-		tags_label.offset_bottom = top + 24.0
+	if tags_label.visible:
+		tags_label.text = "%s TAGS  %d/%d" % [Graffiti.CREW, n.x, n.y]
+
+## Stacks the right-hand column under the heat: the goal, a package run's clock, then
+## the tags, each only while it has something to say.
+func _layout_column() -> void:
+	var top := 128.0
+	for l in [goal_label, package_label, tags_label]:
+		if not l.visible:
+			continue
+		if l.offset_top != top:
+			var h: float = l.offset_bottom - l.offset_top
+			l.offset_top = top
+			l.offset_bottom = top + h
+		top += 30.0 if l == package_label else 26.0
 
 ## Shows how far a tag has got, 0 to 1, or hides the bar for anything below 0.
 func set_spray(frac: float) -> void:
@@ -347,6 +391,11 @@ func _process(delta: float) -> void:
 		# Red for the last 10 seconds.
 		package_label.add_theme_color_override("font_color", Color(1, 0.35, 0.25) if pkg.left < 10.0 else Color(1, 0.85, 0.45))
 	_show_tags(Graffiti.tally(get_tree()))
+	goal_label.visible = not GameState.goal_done
+	if goal_label.visible:
+		goal_label.text = goal_text(GameState.cash, GameState.owned.size(), GameState.GOAL_CASH)
+		goal_label.add_theme_color_override("font_color", Color(0.6, 0.95, 0.6) if GameState.cash >= GameState.GOAL_CASH else Color(0.9, 0.9, 0.82))
+	_layout_column()
 	if _timing:
 		_t += delta
 		_needle.position.x = needle_x()

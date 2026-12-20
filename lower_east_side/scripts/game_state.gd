@@ -91,6 +91,11 @@ func cool(amount: float) -> void:
 	heat = maxf(heat - amount, 0.0)
 	heat_changed.emit(heat)
 
+## Whether heat is going down on its own right now: there's heat and the last crime
+## was long enough ago (#69). Laying low cools it too; the business prompt says so.
+func heat_cooling() -> bool:
+	return heat > 0.0 and _since_crime > HEAT_DECAY_DELAY
+
 func heat_level() -> int:
 	# 0 calm, 1 noticed, 2 wanted, 3 hunted
 	if heat >= 75: return 3
