@@ -96,6 +96,22 @@ func use(player) -> void:
 	if seen:
 		GameState.add_heat(Pedestrian.WITNESS_HEAT)
 
+## Seconds until a broken-into car can be hit again; 0 when it can be now. Saved with
+## the run, so quitting doesn't skip the wait (#83).
+func time_left() -> float:
+	return _timer if looted else 0.0
+
+## A car broken into before the run was saved: looted again, back after `secs`. Call it
+## after the car is in the tree and its alarm is set.
+func restore_looted(secs: float) -> void:
+	if secs <= 0.0 or looted:
+		return
+	looted = true
+	_timer = minf(secs, RESPAWN)
+	_paint = marker.mesh.material.albedo_color
+	marker.mesh.material.albedo_color = _paint.darkened(0.5)
+	_light.visible = false
+
 func _process(delta: float) -> void:
 	if looted:
 		_timer -= delta

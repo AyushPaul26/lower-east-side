@@ -32,6 +32,7 @@ var _can_retry := false
 var _saving := false  # off for the autotest and screenshot poses, which need a clean run
 var _saved_businesses := {}  # "bodega"/"laundromat" -> state from the save, applied once placed
 var _saved_item := ""  # goods the player was carrying when the run was saved
+var _saved_cars := {}  # car index -> seconds until it can be broken into again (#83)
 var _rng := RandomNumberGenerator.new()  # seeded by the run: spawn point and placement
 var _rain_switch := -1.0  # weather.gd's `forced`: below 0 follows the shower schedule
 
@@ -139,6 +140,7 @@ func _start_run() -> void:
 		GameState.load_save(data)
 		_saved_businesses = saved_businesses(data)
 		_saved_item = saved_item(data)
+		_saved_cars = saved_cars(data)
 		print("RUN continued seed=%d cash=%d" % [GameState.run_seed, GameState.cash])
 	_rng.seed = GameState.run_seed
 	if _saving:
@@ -159,8 +161,30 @@ func save_run() -> void:
 			businesses[key] = {"owned": _placed[key].owned, "register": _placed[key].register}
 	data["businesses"] = businesses
 	data["carrying"] = _player.carrying
+	var cars := {}
+	var placed_cars: Array = _placed.get("cars", [])
+	for i in placed_cars.size():
+		if placed_cars[i].time_left() > 0.0:
+			cars[str(i)] = placed_cars[i].time_left()
+	data["cars"] = cars
 	if not SaveGame.write(data):
 		push_warning("Could not save the run to %s" % SaveGame.path)
+
+## The broken-into cars in a save: car index -> seconds left until it is back. Bad
+## entries are dropped; a save from before #83 has none, so every car is ready.
+static func saved_cars(d: Dictionary) -> Dictionary:
+	var out := {}
+	var src = d.get("cars")
+	if typeof(src) != TYPE_DICTIONARY:
+		return out
+	for k in src:
+		var v = src[k]
+		if not (str(k).is_valid_int() and (v is float or v is int)):
+			continue
+		var secs := clampf(float(v), 0.0, CarTarget.RESPAWN)
+		if secs > 0.0 and int(str(k)) >= 0:
+			out[int(str(k))] = secs
+	return out
 
 ## Each business's saved state ({"owned", "register"}) by key. Saves from before
 ## the laundromat kept only the bodega, under "bodega"; they still load.
@@ -409,6 +433,8 @@ func _spawn_gameplay() -> void:
 	var alarms := CarTarget.alarms_for(GameState.run_seed, cars.size())
 	for i in cars.size():
 		cars[i].alarm = alarms[i]
+		if _saved_cars.has(i):
+			cars[i].restore_looted(_saved_cars[i])
 	for key in BUSINESSES:
 		if placed.has(key) and _saved_businesses.has(key):
 			var st: Dictionary = _saved_businesses[key]

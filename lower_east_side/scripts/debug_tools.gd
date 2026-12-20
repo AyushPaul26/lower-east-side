@@ -420,11 +420,14 @@ func _continue_check() -> void:
 		if not spots.is_empty():
 			spots[0].finish()  # a tag on a gate
 			tag_at = spots[0].spot_xz()
+		var cars: Array = _placed.get("cars", [])
+		if not cars.is_empty():
+			cars[0].restore_looted(50.0)  # a car broken into a moment ago
 		GameState.heat = 0.0  # the tag's heat, witness or not, goes; the 20 below stays under Wanted
 		GameState.add_heat(20.0)  # below Wanted, so no cops come for the restored run
 		get_parent().save_run()
 		_continue_expect = {"pos": biz.global_position, "register": 75, "cash": GameState.cash, "heat": GameState.heat,
-			"package": GameState.package.duplicate(), "tag": tag_at, "spots": spots.size()}
+			"package": GameState.package.duplicate(), "tag": tag_at, "spots": spots.size(), "cars": cars.size()}
 		print("CONTINUE saved bodega at %s, cash %d" % [biz.global_position, GameState.cash])
 		_check(biz.owned and FileAccess.file_exists(SaveGame.path), "the run with an owned bodega was saved")
 		if not _failures.is_empty():
@@ -456,6 +459,12 @@ func _continue_check() -> void:
 			and now.left <= pkg.left + 0.01 and now.left > pkg.left - 10.0, "the package run is restored (%s, saved %s)" % [now, pkg])
 		_check(cr2.drop.visible and Vector2(cr2.drop.global_position.x, cr2.drop.global_position.z).is_equal_approx(Vector2(pkg.x, pkg.z)),
 			"the drop-off is back where it was")
+	var cars2: Array = _placed.get("cars", [])
+	_check(want.cars > 0 and cars2.size() == want.cars, "the parked cars come back (%d, saved %d)" % [cars2.size(), want.cars])
+	if want.cars > 1 and cars2.size() == want.cars:
+		_check(cars2[0].looted and cars2[0].time_left() <= 50.0 and cars2[0].time_left() > 30.0,
+			"the car broken into before saving is still looted (%.1f s left)" % cars2[0].time_left())
+		_check(not cars2[1].looted, "the other cars are ready to break into")
 	var spots2: Array = _placed.get("tags", [])
 	_check(want.tag != null and spots2.size() == want.spots, "the tag spots come back (%d, saved %d)" % [spots2.size(), want.spots])
 	if want.tag != null:
