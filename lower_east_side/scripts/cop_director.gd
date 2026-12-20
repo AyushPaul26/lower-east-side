@@ -19,12 +19,9 @@ var verbose := false  # print each spawn (the autotest reads it)
 var patrol: Node3D  # patrol_car.gd, once the streets are known
 
 var _t := 0.0
-var _pose := ""  # --pose=patrol / patrol_lights: park the patrol car in view for a screenshot
-
-func _ready() -> void:
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--pose="):
-			_pose = a.trim_prefix("--pose=")
+## --pose=patrol / patrol_lights: park the patrol car in view for a screenshot. Set by
+## main.gd from DebugTools.read_switches(), which is empty in release builds (#11, #81).
+var pose := ""
 
 func _physics_process(delta: float) -> void:
 	_t += delta
@@ -94,7 +91,7 @@ func _keep_patrol() -> void:
 		patrol.bounds = src.bounds
 		patrol.network = src.network
 		city.add_child(patrol)
-		if _pose.begins_with("patrol"):
+		if pose.begins_with("patrol"):
 			_park_in_view()
 		elif not _place_patrol():
 			patrol.queue_free()
@@ -155,7 +152,7 @@ func _park_in_view() -> void:
 	patrol._t = clampf(best[2] + 12.0, 0.0, seg_len - 0.5)
 	patrol._speed = 0.0
 	patrol.hold = true
-	patrol.show_lights = _pose == "patrol_lights"
+	patrol.show_lights = pose == "patrol_lights"
 	patrol._apply()
 	var fwd: Vector2 = (best[0].pts[best[1] + 1] - best[0].pts[best[1]]).normalized()
 	patrol.rotation.y = atan2(fwd.x, fwd.y)

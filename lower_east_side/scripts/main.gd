@@ -102,6 +102,7 @@ func _ready() -> void:
 	_cops.player = _player
 	_cops.city = _city
 	_cops.verbose = switches.has("--autotest")
+	_cops.pose = str(switches.get("--pose", ""))
 	add_child(_cops)
 	var text := _load_local()
 	if text.is_empty():
