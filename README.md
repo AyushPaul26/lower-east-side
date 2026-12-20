@@ -172,7 +172,10 @@ Run every test, screenshot and benchmark through `tools/test.ps1` (PowerShell 7,
 ./tools/test.ps1 -Unit               # or -Autotest [-Runs N], or -Continue
 ./tools/test.ps1 -Screenshot shots/out.png -Pose street -Time dusk [-Rain]
 ./tools/test.ps1 -Bench
+./tools/test.ps1 -Autotest -Runs 1 -Seed 12345   # replay the run layout a failed check printed
 ```
+
+Every new run prints the seed its layout came from (`RUN new seed=...`); `-Seed` (or `--seed=N` by hand) builds that same layout again, so a check that failed on one layout can be replayed.
 
 Screenshots and `-Bench` need the GPU renderer, so they open a window, but a quiet one: no audio driver, created without focus at 160x90 in a corner, then moved off every screen and grown to 1600x900 by the game before it renders anything you keep (a small corner for a few seconds of loading is all that shows). The game also guards itself: any test, screenshot or bench switch mutes every audio bus, ignores the saved fullscreen setting, never captures the mouse and parks a window off-screen (`scripts/quiet_run.gd`), even when launched by hand.
 

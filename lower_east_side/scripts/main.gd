@@ -32,6 +32,7 @@ var _can_retry := false
 var _saving := false  # off for the autotest and screenshot poses, which need a clean run
 var _saved_businesses := {}  # "bodega"/"laundromat" -> state from the save, applied once placed
 var _saved_item := ""  # goods the player was carrying when the run was saved
+var _seed_switch := -1  # --seed=N: build the new run from this seed, to replay a failure (#96)
 var _saved_cars := {}  # car index -> seconds until it can be broken into again (#83)
 var _rng := RandomNumberGenerator.new()  # seeded by the run: spawn point and placement
 var _rain_switch := -1.0  # weather.gd's `forced`: below 0 follows the shower schedule
@@ -74,6 +75,7 @@ func _ready() -> void:
 	get_window().size_changed.connect(_fit_ui)
 	_fit_ui()
 	_saving = saves_run(switches)
+	_seed_switch = seed_switch(switches)
 	# --rain (or --rain=0.5) holds a shower; screenshot poses and benchmarks stay dry without it.
 	if switches.has("--rain"):
 		_rain_switch = 1.0 if switches["--rain"] is bool else clampf(float(switches["--rain"]), 0.0, 1.0)
@@ -127,6 +129,11 @@ func _fit_ui() -> void:
 static func saves_run(switches: Dictionary) -> bool:
 	return switches.has("--continue-check") or not QuietRun.is_quiet_run(switches)
 
+## The seed asked for with --seed=N, or -1 for a random one. Only whole numbers count.
+static func seed_switch(switches: Dictionary) -> int:
+	var s := str(switches.get("--seed", ""))
+	return int(s) if s.is_valid_int() and int(s) >= 0 else -1
+
 ## Continues the saved run if there is one, otherwise starts a new one. Either way
 ## the run's seed drives placement (through _rng only, so nothing else that draws
 ## random numbers can move things), and a continued run finds the bodega where it was.
@@ -135,7 +142,8 @@ func _start_run() -> void:
 	var data := SaveGame.read() if _saving else {}
 	if data.is_empty():
 		GameState.reset()
-		GameState.run_seed = randi()
+		GameState.run_seed = _seed_switch if _seed_switch >= 0 else randi()
+		print("RUN new seed=%d" % GameState.run_seed)  # so a failed check can be replayed with --seed
 	else:
 		GameState.load_save(data)
 		_saved_businesses = saved_businesses(data)

@@ -20,6 +20,7 @@
   ./tools/test.ps1 -Unit
   ./tools/test.ps1 -Autotest -Runs 3
   ./tools/test.ps1 -Continue
+  ./tools/test.ps1 -Autotest -Runs 1 -Seed 12345   # replay the layout a failed run printed
   ./tools/test.ps1 -Screenshot shots/out.png -Pose street -Time dusk [-Rain] [-RainAmount 0.5]
   ./tools/test.ps1 -Bench [-Pose street] [-Time night]
 #>
@@ -35,6 +36,7 @@ param(
 	[ValidateSet('', 'day', 'dusk', 'night')][string]$Time = '',
 	[switch]$Rain,
 	[double]$RainAmount = -1,
+	[long]$Seed = -1,
 	[int]$TimeoutSec = 300
 )
 
@@ -82,7 +84,7 @@ function Invoke-Godot([string[]]$GodotArgs, [string]$Label, [string]$Show) {
 	}
 }
 
-function Invoke-Headless([string[]]$GodotArgs, [string]$Label, [string]$Show = '^(AUTOTEST|CONTINUE_CHECK) (PASSED|FAILED)') {
+function Invoke-Headless([string[]]$GodotArgs, [string]$Label, [string]$Show = '^(AUTOTEST|CONTINUE_CHECK) (PASSED|FAILED)|^RUN new seed=') {
 	Invoke-Godot (@('--headless', '--audio-driver', 'Dummy', '--path', $project) + $GodotArgs) $Label $Show
 }
 
@@ -109,7 +111,15 @@ function Get-PoseArgs {
 	if ($Pose) { $a += "--pose=$Pose" }
 	if ($Time) { $a += "--time=$Time" }
 	if ($RainAmount -ge 0) { $a += "--rain=$RainAmount" } elseif ($Rain) { $a += '--rain' }
+	if ($Seed -ge 0) { $a += "--seed=$Seed" }
 	return $a
+}
+
+## -Seed N replays one run layout: the autotest and continue check print the seed they
+## used ("RUN new seed=...") so a failure can be run again exactly (#96).
+function Get-SeedArgs {
+	if ($Seed -ge 0) { return @("--seed=$Seed") }
+	return @()
 }
 
 $version = (& $godot --version 2>$null | Select-Object -Last 1)
@@ -123,9 +133,9 @@ $all = -not ($Unit -or $Autotest -or $Continue -or $Screenshot -or $Bench)
 try {
 	if ($Unit -or $all) { Invoke-Headless @('--script', 'res://tests/run_tests.gd') 'unit tests' '^TESTS ' }
 	if ($Autotest -or $all) {
-		for ($i = 1; $i -le $Runs; $i++) { Invoke-Headless @('--', '--autotest') "autotest $i/$Runs" }
+		for ($i = 1; $i -le $Runs; $i++) { Invoke-Headless (@('--', '--autotest') + (Get-SeedArgs)) "autotest $i/$Runs" }
 	}
-	if ($Continue -or $all) { Invoke-Headless @('--', '--continue-check') 'continue check' }
+	if ($Continue -or $all) { Invoke-Headless (@('--', '--continue-check') + (Get-SeedArgs)) 'continue check' }
 	if ($Screenshot) {
 		$shot = if ([IO.Path]::IsPathRooted($Screenshot)) { $Screenshot } else { Join-Path (Get-Location) $Screenshot }
 		$shot = [IO.Path]::GetFullPath($shot)
