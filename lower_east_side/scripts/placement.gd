@@ -6,6 +6,7 @@ extends RefCounted
 ## place draws only from its own and nothing else can move it.
 
 const World := preload("res://scripts/world/world.gd")
+const CityBuilder := preload("res://scripts/city_builder.gd")
 
 var world: World3D
 var roads  # road_grid.gd
@@ -27,6 +28,11 @@ func is_open(p: Vector2) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 150, p.y), Vector3(p.x, -1, p.y))
 	var hit := world.direct_space_state.intersect_ray(q)
 	return hit.is_empty() or hit.position.y < 0.5
+
+## Only the building mesh counts, even if the player or a car is above the spot.
+func is_under_building(p: Vector2) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 150, p.y), Vector3(p.x, -1, p.y), CityBuilder.BUILDING_MASK)
+	return not world.direct_space_state.intersect_ray(q).is_empty()
 
 func on_road(p: Vector2, margin: float) -> bool:
 	return roads.on_road(p, margin)

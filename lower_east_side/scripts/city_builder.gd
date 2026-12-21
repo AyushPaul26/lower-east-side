@@ -6,6 +6,7 @@ extends RefCounted
 
 const BBOX := {"south": 40.7175, "west": -73.9925, "north": 40.7225, "east": -73.9850}
 const LEVEL_HEIGHT := 3.3
+const BUILDING_MASK := 1 << 2  # buildings also stay on the general collision layer
 const M_PER_LAT := 110540.0
 
 const ROAD_WIDTHS := {
@@ -294,3 +295,5 @@ func _add_mesh(mesh: ArrayMesh, mat: Material, collide: bool, node_name: String)
 	_city.add_child(mi)
 	if collide:
 		mi.create_trimesh_collision()
+		var body := mi.get_child(0) as StaticBody3D
+		body.collision_layer |= BUILDING_MASK

@@ -254,7 +254,7 @@ func _traffic_and_walkers() -> void:
 		if _peds[i].global_position.distance_to(_p0[i]) > 3.0:
 			walked += 1
 		var xz := Vector2(_peds[i].global_position.x, _peds[i].global_position.z)
-		if not dt._places.is_open(xz):
+		if dt._places.is_under_building(xz):
 			indoors.append(xz)
 	_log("pedestrians: %d of %d walked, %d inside a building" % [walked, _peds.size(), indoors.size()])
 	dt._check(walked >= _peds.size() / 2, "people walk the sidewalks (%d of %d moved)" % [walked, _peds.size()])
@@ -432,7 +432,7 @@ func _witnesses() -> void:
 			ran += walker.global_position.distance_to(w0)
 			w0 = walker.global_position
 			for ped in _tree.get_nodes_in_group("pedestrians"):
-				if not dt._places.is_open(Vector2(ped.global_position.x, ped.global_position.z)):
+				if dt._places.is_under_building(Vector2(ped.global_position.x, ped.global_position.z)):
 					off_street.append(ped.global_position)
 		_log("the witness ran %.1f m in 1 s" % ran)
 		dt._check(ran > 1.5 * walker.SPEED, "the witness runs off faster than a stroll")
