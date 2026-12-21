@@ -3,6 +3,7 @@ extends Interactable
 
 const Controls := preload("res://scripts/controls.gd")
 const Pedestrian := preload("res://scripts/pedestrian.gd")
+const StreetRules := preload("res://scripts/street_rules.gd")
 const LOOT := ["car stereo", "laptop bag", "GPS unit", "sunglasses case", "phone"]
 const RESPAWN := 75.0
 const HEAT := 14.0
@@ -84,17 +85,13 @@ func use(player) -> void:
 	_light.visible = false
 	# People nearby run off; anyone who saw it close up is a witness. One small
 	# bump however many saw it, and add_heat scales it down at night like the rest.
-	var seen := Pedestrian.react_to_crime(get_tree(), global_position) > 0
+	var seen := StreetRules.crime(get_tree(), global_position, ALARM_HEAT if alarm else HEAT)
 	var told := " Someone saw you!" if seen else ""
 	if alarm:
 		Art.play(get_tree(), "alert")
-		GameState.add_heat(ALARM_HEAT)
 		GameState.toast.emit("The alarm is going off! Grabbed a %s. Get it to the fence.%s" % [item, told])
 	else:
-		GameState.add_heat(HEAT)
 		GameState.toast.emit("Grabbed a %s. Take it to the fence.%s" % [item, told])
-	if seen:
-		GameState.add_heat(Pedestrian.WITNESS_HEAT)
 
 ## Seconds until a broken-into car can be hit again; 0 when it can be now. Saved with
 ## the run, so quitting doesn't skip the wait (#83).

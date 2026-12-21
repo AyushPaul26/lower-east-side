@@ -11,6 +11,7 @@ extends Interactable
 
 const Controls := preload("res://scripts/controls.gd")
 const Pedestrian := preload("res://scripts/pedestrian.gd")
+const StreetRules := preload("res://scripts/street_rules.gd")
 const SHADER := preload("res://shaders/graffiti.gdshader")
 
 const CREW := "NOVA"
@@ -23,7 +24,7 @@ const SAMPLE_REACH := 25.0  # a front counts as on a street if a street sample i
 const HEAT := 7.0  # a quick bit of vandalism: a touch more than a lifted wallet (4, or about 6 counting the times they notice)
 const SPRAY_TIME := 2.5
 const REACH := 3.0  # metres from the spot; walk farther and the spraying stops
-const COP_STOP := 15.0  # a cop this close and you stop spraying
+const COP_STOP := StreetRules.SPRAY_COP_DIST  # a cop this close and you stop spraying
 const BONUS := 150  # for putting the crew's name on every spot
 # Where the gate goes, from the facade shader: storefronts are FRONT metres wide along
 # the wall, and the opening runs from 7.5% to 98.5% of one, 0.1 to 0.72 of a 3.3 m floor.
@@ -383,10 +384,7 @@ func finish() -> void:
 	_set_bar(-1.0)
 	_show()
 	GameState.tags.append(spot_xz())
-	GameState.add_heat(HEAT)
-	var seen := Pedestrian.react_to_crime(get_tree(), global_position, Pedestrian.WITNESS_DIST) > 0
-	if seen:
-		GameState.add_heat(Pedestrian.WITNESS_HEAT)
+	var seen := StreetRules.crime(get_tree(), global_position, HEAT, Pedestrian.WITNESS_HEAT, Pedestrian.WITNESS_DIST)
 	var n := tally(get_tree())
 	var left := n.y - n.x
 	var more := " %s." % left_text(left) if left > 0 else ""
@@ -409,10 +407,7 @@ func _stop(why: String) -> void:
 func cop_near() -> bool:
 	if not is_inside_tree():
 		return false
-	for c in get_tree().get_nodes_in_group("cops"):
-		if c is Node3D and Vector2(c.global_position.x - global_position.x, c.global_position.z - global_position.z).length() <= COP_STOP:
-			return true
-	return false
+	return StreetRules.cop_within(global_position, COP_STOP, get_tree().get_nodes_in_group("cops"))
 
 func _set_bar(frac: float) -> void:
 	var hud = get_tree().get_first_node_in_group("hud") if is_inside_tree() else null

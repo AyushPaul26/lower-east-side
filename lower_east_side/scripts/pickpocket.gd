@@ -8,6 +8,7 @@ extends Interactable
 
 const Controls := preload("res://scripts/controls.gd")
 const Pedestrian := preload("res://scripts/pedestrian.gd")
+const StreetRules := preload("res://scripts/street_rules.gd")
 
 # The slow, safe money: about 3 lifts a minute at $20 is $60 a minute, under a package
 # run (~$95) or a car and the fence (~$140), and the heat it draws decays faster than
@@ -20,8 +21,7 @@ const FRONT_DOT := 0.5  # within 60 degrees of the way they face is "in front": 
 const COOLDOWN := 180.0  # seconds before the same walker can be lifted again
 const NOTICE_CHANCE := 0.25
 const NOTICED_HEAT := 8.0  # a shout on top of HEAT, before heat_scale
-const COP_HEAT := 10.0  # more again if a cop is within COP_DIST when they shout
-const COP_DIST := 25.0
+const COP_HEAT := 10.0  # more again if a cop is within StreetRules.PICKPOCKET_COP_DIST when they shout
 
 var victim: Node3D  # the pedestrian this rides on
 var notice_chance := NOTICE_CHANCE  # tests set 0 or 1
@@ -124,10 +124,9 @@ func use(player) -> void:
 	var amount := rng.randi_range(PAY_MIN, PAY_MAX)
 	GameState.wallets += 1
 	Art.play(get_tree(), "cash")
-	GameState.add_heat(HEAT)
 	var noticed := rng.randf() < notice_chance
 	# Bystanders close by saw it; the victim is counted apart, by whether they noticed.
-	var seen := Pedestrian.react_to_crime(get_tree(), victim.global_position, Pedestrian.WITNESS_DIST, victim) > 0
+	var seen := StreetRules.crime(get_tree(), victim.global_position, HEAT, Pedestrian.WITNESS_HEAT, Pedestrian.WITNESS_DIST, victim)
 	var told := ""
 	if noticed:
 		victim.scare(player.global_position)
@@ -136,15 +135,10 @@ func use(player) -> void:
 		told = " They noticed!" + (" A cop heard it." if cop else "")
 	elif seen:
 		told = " Someone saw you!"
-	if seen:
-		GameState.add_heat(Pedestrian.WITNESS_HEAT)
 	GameState.add_cash(amount, "Lifted a wallet." + told)
 
 func cop_near(at: Vector3) -> bool:
-	for c in get_tree().get_nodes_in_group("cops"):
-		if c is Node3D and Vector2(c.global_position.x - at.x, c.global_position.z - at.z).length() <= COP_DIST:
-			return true
-	return false
+	return StreetRules.cop_within(at, StreetRules.PICKPOCKET_COP_DIST, get_tree().get_nodes_in_group("cops"))
 
 func _process(delta: float) -> void:
 	if cooldown > 0.0:

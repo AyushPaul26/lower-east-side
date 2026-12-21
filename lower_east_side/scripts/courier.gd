@@ -6,6 +6,7 @@ extends Interactable
 ## The run in progress lives in GameState.package, so it saves with the run.
 
 const Controls := preload("res://scripts/controls.gd")
+const StreetRules := preload("res://scripts/street_rules.gd")
 const MIN_DIST := 120.0  # metres from the contact to the drop-off
 const MAX_DIST := 300.0
 const MIN_PAY := 120
@@ -259,12 +260,12 @@ func prompt(_player) -> String:
 		return "Get the package to the drop-off. %d s left." % ceili(GameState.package.left)
 	if GameState.courier_wait > 0.0:
 		return "Nothing right now. Come back in %d s." % ceili(GameState.courier_wait)
-	if GameState.heat_level() >= 2:
+	if StreetRules.too_hot():
 		return "Not with the cops on you. Lose them first."
 	return "%s: Take a package run ($%d to $%d)" % [Controls.use_key(), MIN_PAY, MAX_PAY]
 
 func use(_player) -> void:
-	if not GameState.package.is_empty() or GameState.courier_wait > 0.0 or GameState.heat_level() >= 2:
+	if not GameState.package.is_empty() or GameState.courier_wait > 0.0 or StreetRules.too_hot():
 		return
 	var here := Vector2(global_position.x, global_position.z)
 	var to = pick_drop(here, drops, _rng)

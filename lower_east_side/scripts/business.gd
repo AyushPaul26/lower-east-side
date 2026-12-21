@@ -3,6 +3,7 @@ extends Interactable
 
 const BusinessCatalog := preload("res://scripts/catalog/businesses.gd")
 const Controls := preload("res://scripts/controls.gd")
+const StreetRules := preload("res://scripts/street_rules.gd")
 
 var id := ""  # BusinessCatalog id; GameState.owned and the save key on it
 @export var business_name := "BODEGA"
@@ -19,7 +20,6 @@ var id := ""  # BusinessCatalog id; GameState.owned and the save key on it
 # Standing in a business you own is laying low: heat cools four times as fast,
 # with no wait, as long as no cop is close enough to see you go in.
 const LAY_LOW_RATE := 4.8  # heat per second, 4x GameState.HEAT_DECAY_PER_SEC
-const LAY_LOW_COP_DIST := 15.0
 
 var owned := false
 var register := 0
@@ -77,24 +77,17 @@ func prompt(player) -> String:
 		return "%s: Buy the %s for $%d" % [Controls.use_key(), business_name.to_lower(), price]
 	var text := "Register is empty. Come back later." if register <= 0 else "%s: Collect $%d from the register" % [Controls.use_key(), register]
 	if GameState.heat > 0.0:
-		var near := _cop_near(player.global_position, get_tree().get_nodes_in_group("cops"))
+		var near := StreetRules.cop_within(player.global_position, StreetRules.LAY_LOW_COP_DIST, get_tree().get_nodes_in_group("cops"))
 		text += "\nCops too close to lay low" if near else "\nLaying low, heat cooling"
 	return text
 
 ## Cools heat for delta seconds if this business is yours and no cop is within
-## LAY_LOW_COP_DIST of the player. Returns true if it did.
+## StreetRules.LAY_LOW_COP_DIST of the player. Returns true if it did.
 func lay_low(delta: float, player_pos: Vector3, cops: Array) -> bool:
-	if not owned or _cop_near(player_pos, cops):
+	if not owned or StreetRules.cop_within(player_pos, StreetRules.LAY_LOW_COP_DIST, cops):
 		return false
 	GameState.cool(LAY_LOW_RATE * delta)
 	return true
-
-static func _cop_near(pos: Vector3, cops: Array) -> bool:
-	for c in cops:
-		var p: Vector3 = c.global_position if c.is_inside_tree() else c.position
-		if p.distance_to(pos) < LAY_LOW_COP_DIST:
-			return true
-	return false
 
 func use(_player) -> void:
 	if not owned:

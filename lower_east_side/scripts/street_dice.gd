@@ -5,6 +5,7 @@ extends Interactable
 ## with cops around.
 
 const Controls := preload("res://scripts/controls.gd")
+const StreetRules := preload("res://scripts/street_rules.gd")
 const DiceRules := preload("res://scripts/dice_rules.gd")
 const DicePanel := preload("res://scripts/dice_panel.gd")
 const COOLDOWN := 3.0
@@ -26,14 +27,14 @@ func _ready() -> void:
 func prompt(_player) -> String:
 	if _cooldown > 0.0:
 		return "Waiting for a new crowd..."
-	if GameState.heat_level() >= 2:
+	if StreetRules.too_hot():
 		return "Too hot to shoot dice with cops around"
 	if DiceRules.stakes_for(GameState.cash).is_empty():
 		return "Street dice: you need $%d to play" % DiceRules.STAKES[0]
 	return "%s: Shoot dice" % Controls.use_key()
 
 func use(player) -> void:
-	if panel != null or _cooldown > 0.0 or GameState.heat_level() >= 2:
+	if panel != null or _cooldown > 0.0 or StreetRules.too_hot():
 		return
 	var stakes := DiceRules.stakes_for(GameState.cash)
 	var hud = get_tree().get_first_node_in_group("hud")
