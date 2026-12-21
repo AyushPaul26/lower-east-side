@@ -154,6 +154,10 @@ func _add_keys() -> void:
 	for action in KeyBindings.ACTIONS:
 		var b := _small_button(grid, func(): _start_rebind(action))
 		_key_buttons[action] = b
+	for action in KeyBindings.MOUSE_NAMES:  # the mouse buttons are fixed, listed so players can find them
+		var m := Label.new()
+		m.text = KeyBindings.MOUSE_NAMES[action]
+		grid.add_child(m)
 	_small_button(grid, func():
 		_waiting = ""
 		KeyBindings.reset()

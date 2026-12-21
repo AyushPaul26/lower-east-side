@@ -22,15 +22,23 @@ const ARM_RETURN := 5.0  # how fast the camera eases back out once the way is cl
 const TELEPORT := 2.0  # metres in one physics step that can only be a respawn or a move from outside
 const Settings := preload("res://scripts/settings.gd")
 const QuietRun := preload("res://scripts/quiet_run.gd")
+const KeyBindings := preload("res://scripts/key_bindings.gd")
 
 ## Adds controller bindings to the keyboard actions in the input map: left stick to move,
 ## A to jump, X to use, left stick click to sprint. Safe to call more than once.
 static func add_gamepad_bindings() -> void:
+	KeyBindings.ensure_actions()
 	var axes := {
 		"move_left": [JOY_AXIS_LEFT_X, -1.0], "move_right": [JOY_AXIS_LEFT_X, 1.0],
 		"move_forward": [JOY_AXIS_LEFT_Y, -1.0], "move_back": [JOY_AXIS_LEFT_Y, 1.0],
 	}
-	var buttons := {"jump": JOY_BUTTON_A, "interact": JOY_BUTTON_X, "sprint": JOY_BUTTON_LEFT_STICK}
+	var buttons := {"jump": JOY_BUTTON_A, "interact": JOY_BUTTON_X, "sprint": JOY_BUTTON_LEFT_STICK,
+		"attack": JOY_BUTTON_RIGHT_SHOULDER, "block": JOY_BUTTON_LEFT_SHOULDER, "reload": JOY_BUTTON_B,
+		"weapon_next": JOY_BUTTON_DPAD_RIGHT, "weapon_prev": JOY_BUTTON_DPAD_LEFT,
+		"lock_cycle": JOY_BUTTON_RIGHT_STICK, "enter_vehicle": JOY_BUTTON_Y, "handbrake": JOY_BUTTON_A,
+		"stash": JOY_BUTTON_DPAD_DOWN, "map": JOY_BUTTON_BACK}
+	axes["aim"] = [JOY_AXIS_TRIGGER_LEFT, 1.0]  # hold LT to aim, RT to fire
+	axes["fire"] = [JOY_AXIS_TRIGGER_RIGHT, 1.0]
 	for action in axes:
 		var ev := InputEventJoypadMotion.new()
 		ev.axis = axes[action][0]
