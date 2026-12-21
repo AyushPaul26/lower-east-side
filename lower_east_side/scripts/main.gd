@@ -94,6 +94,9 @@ func _ready() -> void:
 	KeyBindings.apply_saved()
 	hud = HUD.new()
 	add_child(hud)
+	if GameState.queued_toast != "":  # the old-save notice, raised before the HUD existed
+		GameState.toast.emit(GameState.queued_toast)
+		GameState.queued_toast = ""
 	add_child(PauseMenu.new())
 	var results := Results.new()
 	results.record = _saving and not switches.has("--continue-check")
@@ -164,6 +167,7 @@ func _start_run() -> void:
 func save_run() -> void:
 	if not _saving or not _placed.has("bodega"):
 		return
+	GameState.pos = [_player.global_position.x, _player.global_position.y, _player.global_position.z]
 	var data := GameState.to_save()
 	var businesses := {}
 	for key in BusinessCatalog.ids():
@@ -362,6 +366,22 @@ func _snap_spawn_to_sidewalk() -> void:
 		var f := (along * 0.85 + ts * 0.5).normalized()
 		_player.face_yaw(atan2(-f.x, -f.y))
 
+## True if a saved position is somewhere to stand: open ground, not on a street.
+func can_stand_at(p: Vector2) -> bool:
+	return _places.is_open(p) and not _places.on_road(p, 0.0)
+
+## A continued run puts the player back where the save left them, if that is still
+## open ground off the road; otherwise they stay at the start place.
+func _restore_position() -> void:
+	var saved: Array = GameState.pos
+	if saved.size() != 3:
+		return
+	var at := Vector2(saved[0], saved[2])
+	if not can_stand_at(at):
+		return
+	_player.global_position = Vector3(at.x, maxf(float(saved[1]), 0.3), at.y)
+	_player.velocity = Vector3.ZERO
+
 func _spawn_gameplay() -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
@@ -369,6 +389,7 @@ func _spawn_gameplay() -> void:
 	if _saved_item != "":
 		_player.carry(_saved_item)
 	_places.origin = _spawn_xz
+	_restore_position()
 	var used: Array = [_spawn_xz]
 	var placed := {}
 	Signs.add_street_signs(_city, _places, _builder.sign_spots)

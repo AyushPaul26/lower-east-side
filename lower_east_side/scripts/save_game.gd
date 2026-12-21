@@ -4,7 +4,8 @@ extends RefCounted
 
 const MapData := preload("res://scripts/map_data.gd")
 const PATH := "user://save.json"
-const VERSION := 1
+const VERSION := 2
+const OLD_RUN_NOTICE := "Your old run was saved by an earlier version and can't carry into this one. A new empire starts here."
 
 static var path := PATH  # tests point this at a scratch file
 
@@ -25,9 +26,31 @@ static func read() -> Dictionary:
 		return {}
 	var data = json.data
 	if typeof(data) != TYPE_DICTIONARY or data.get("version") != float(VERSION):
-		push_warning("Ignoring a save in %s that this version can't read" % file)
+		if typeof(data) == TYPE_DICTIONARY and data.get("version") == 1.0:
+			_retire_v1(file)
+		else:
+			push_warning("Ignoring a save in %s that this version can't read" % file)
 		return {}
 	return data
+
+## Version 1 saves are not migrated. Keep the file as save_v1_backup.json beside the
+## save (once, so the notice shows once) and tell the player; GameState holds the
+## notice until the HUD exists.
+static func _retire_v1(file: String) -> void:
+	var backup := path.get_base_dir().path_join("save_v1_backup.json")
+	if FileAccess.file_exists(backup):
+		DirAccess.remove_absolute(backup)
+	if DirAccess.rename_absolute(file, backup) != OK:
+		push_warning("Could not keep the old save %s as a backup" % file)
+		erase()  # still start fresh, and don't repeat the notice
+	for stale in [path, path + ".tmp"]:
+		if FileAccess.file_exists(stale):
+			DirAccess.remove_absolute(stale)
+	# Not the GameState identifier: scripts run by the test harness don't see autoloads by name.
+	var state = Engine.get_main_loop().root.get_node_or_null("GameState")
+	if state != null:
+		state.queued_toast = OLD_RUN_NOTICE
+		state.toast.emit(OLD_RUN_NOTICE)
 
 static func erase() -> void:
 	for file in [path, path + ".tmp"]:

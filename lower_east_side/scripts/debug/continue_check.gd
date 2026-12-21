@@ -68,17 +68,32 @@ func _first_pass(dt: Node, biz) -> void:
 	var cars: Array = placed.get("cars", [])
 	if not cars.is_empty():
 		cars[0].restore_looted(50.0)  # a car broken into a moment ago
+	var start_at := player.global_position
+	var stood_at := _step_aside(dt)
 	GameState.heat = 0.0  # the tag's heat, witness or not, goes; the 20 below stays under Wanted
 	GameState.add_heat(20.0)  # below Wanted, so no cops come for the restored run
 	dt.get_parent().save_run()
 	expect = {"pos": biz.global_position, "places": place_positions(placed), "register": 75, "cash": GameState.cash, "heat": GameState.heat,
-		"package": GameState.package.duplicate(), "tag": tag_at, "spots": spots.size(), "cars": cars.size()}
+		"package": GameState.package.duplicate(), "tag": tag_at, "spots": spots.size(), "cars": cars.size(), "stood": stood_at, "start": start_at}
 	print("CONTINUE saved bodega at %s, cash %d" % [biz.global_position, GameState.cash])
 	dt._check(biz.owned and FileAccess.file_exists(SaveGame.path), "the run with an owned bodega was saved")
 	if not dt._failures.is_empty():
 		dt._finish_continue_check()
 		return
 	dt.get_tree().reload_current_scene.call_deferred()
+
+## Moves the player a few metres to open ground off the road, so the save holds a
+## position that is not the start place. Returns where they stand.
+func _step_aside(dt: Node) -> Vector3:
+	var player: CharacterBody3D = dt.player
+	var main = dt.get_parent()
+	var from := Vector2(player.global_position.x, player.global_position.z)
+	for i in 16:
+		var at := from + Vector2.RIGHT.rotated(i * TAU / 16.0) * 4.0
+		if main.can_stand_at(at):
+			player.global_position = Vector3(at.x, player.global_position.y, at.y)
+			break
+	return player.global_position
 
 ## Second pass: the scene was rebuilt from the save.
 func _second_pass(dt: Node, biz) -> void:
@@ -98,6 +113,8 @@ func _second_pass(dt: Node, biz) -> void:
 	dt._check(pz2 != null and pz2.owned and pz2.register == 480 and GameState.owned.has("pizzeria"),
 		"the pizzeria is still owned with its register")
 	dt._check(GameState.cash == want.cash, "the cash is restored (%d, saved %d)" % [GameState.cash, want.cash])
+	dt._check(player.global_position.distance_to(want.stood) < 1.0 and want.stood.distance_to(want.start) > 1.0,
+		"the player is back where they stood (%s, saved %s)" % [player.global_position, want.stood])
 	dt._check(player.carrying == "phone", "the carried goods are restored (%s)" % player.carrying)
 	dt._check(GameState.heat > 0.0 and GameState.heat <= want.heat, "the heat is restored (%.1f, saved %.1f)" % [GameState.heat, want.heat])
 	var pkg: Dictionary = want.package

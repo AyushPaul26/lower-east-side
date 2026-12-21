@@ -34,6 +34,18 @@ var deliveries := 0
 var wallets := 0  # wallets lifted (pickpocket.gd)
 var tags: Array[Vector2] = []  # where the crew's tags are up (graffiti.gd's spots), saved with the run
 var heat_scale := 1.0  # share of a crime's heat that counts; day_night.gd lowers it at night
+# The empire (save version 2). Empty until the M1 systems fill them in.
+var stash := 0  # cash kept safe at home; a bust or a death takes only what is on you
+var rep := 0  # how well known the player is on the street
+var crews := {}  # crew id -> {"hostile": bool}
+var turf := {}  # zone id -> {"owner": String, "control": float 0..100}
+var weapons: Array = []  # ids of the weapons owned
+var ammo := {}  # weapon id -> rounds
+var jobs_done: Array = []  # ids of the jobs finished
+var contacts_met: Array = []  # ids of the contacts met
+var pos: Array = []  # [x, y, z] where the player stood when the run was saved, or [] for the start
+var business_levels := {}  # business id -> upgrade level
+var queued_toast := ""  # a notice raised before the HUD exists (the old-save one); main.gd shows it once the HUD is up
 var run_seed := 0  # weather, car alarms and the fence's wanted item; places come from world.gd
 var _since_crime := 999.0
 var _bust_grace := 0.0
@@ -112,7 +124,9 @@ func to_save() -> Dictionary:
 		"elapsed": elapsed, "busts": busts, "seed": run_seed, "heat": heat,
 		"cars_hit": cars_hit, "goods_sold": goods_sold, "hands_won": hands_won, "hands_lost": hands_lost,
 		"package": package, "courier_wait": courier_wait, "deliveries": deliveries, "wallets": wallets,
-		"tags": tags.map(func(p: Vector2): return [p.x, p.y])}
+		"tags": tags.map(func(p: Vector2): return [p.x, p.y]),
+			"stash": stash, "rep": rep, "crews": crews, "turf": turf, "weapons": weapons, "ammo": ammo,
+			"jobs_done": jobs_done, "contacts_met": contacts_met, "pos": pos, "business_levels": business_levels}
 
 ## True if a tag is up at the spot p (within a metre, so a save's rounding still matches).
 func tagged_at(p: Vector2) -> bool:
@@ -150,6 +164,16 @@ func load_save(d: Dictionary) -> void:
 	deliveries = maxi(SaveGame.num(d, "deliveries"), 0)
 	wallets = maxi(SaveGame.num(d, "wallets"), 0)
 	tags = saved_tags(d.get("tags"))
+	stash = maxi(SaveGame.num(d, "stash"), 0)
+	rep = maxi(SaveGame.num(d, "rep"), 0)
+	crews = saved_crews(d.get("crews"))
+	turf = saved_turf(d.get("turf"))
+	weapons = saved_strings(d.get("weapons"))
+	ammo = saved_counts(d.get("ammo"))
+	jobs_done = saved_strings(d.get("jobs_done"))
+	contacts_met = saved_strings(d.get("contacts_met"))
+	pos = saved_pos(d.get("pos"))
+	business_levels = saved_counts(d.get("business_levels"))
 	package = saved_package(d.get("package"))
 	var wait = d.get("courier_wait")
 	courier_wait = maxf(float(wait), 0.0) if typeof(wait) in [TYPE_INT, TYPE_FLOAT] else 0.0
@@ -161,6 +185,52 @@ func load_save(d: Dictionary) -> void:
 		_since_crime = 0.0
 	cash_changed.emit(cash)
 	heat_changed.emit(heat)
+
+## A list of strings from a save; other entries are skipped.
+static func saved_strings(list) -> Array:
+	var out := []
+	if typeof(list) == TYPE_ARRAY:
+		for item in list:
+			if typeof(item) == TYPE_STRING and not out.has(item):
+				out.append(item)
+	return out
+
+## A map of id -> whole number >= 0 from a save (ammo, business levels); bad entries are skipped.
+static func saved_counts(d) -> Dictionary:
+	var out := {}
+	if typeof(d) == TYPE_DICTIONARY:
+		for k in d:
+			if typeof(k) == TYPE_STRING and typeof(d[k]) in [TYPE_INT, TYPE_FLOAT]:
+				out[k] = maxi(int(d[k]), 0)
+	return out
+
+## Crew standings from a save: crew id -> {"hostile": bool}.
+static func saved_crews(d) -> Dictionary:
+	var out := {}
+	if typeof(d) == TYPE_DICTIONARY:
+		for k in d:
+			if typeof(k) == TYPE_STRING and typeof(d[k]) == TYPE_DICTIONARY:
+				var h = d[k].get("hostile")
+				out[k] = {"hostile": typeof(h) == TYPE_BOOL and h}
+	return out
+
+## Turf from a save: zone id -> {"owner": String, "control": float 0..100}.
+static func saved_turf(d) -> Dictionary:
+	var out := {}
+	if typeof(d) == TYPE_DICTIONARY:
+		for k in d:
+			if typeof(k) == TYPE_STRING and typeof(d[k]) == TYPE_DICTIONARY:
+				var z: Dictionary = d[k]
+				var c = z.get("control")
+				out[k] = {"owner": z.owner if typeof(z.get("owner")) == TYPE_STRING else "",
+					"control": clampf(float(c), 0.0, 100.0) if typeof(c) in [TYPE_INT, TYPE_FLOAT] else 0.0}
+	return out
+
+## A saved position [x, y, z], or [] if it isn't three numbers.
+static func saved_pos(p) -> Array:
+	if typeof(p) == TYPE_ARRAY and p.size() == 3 and p.all(func(v): return typeof(v) in [TYPE_INT, TYPE_FLOAT]):
+		return [float(p[0]), float(p[1]), float(p[2])]
+	return []
 
 ## A package run from a save, or {} if there is none or it doesn't make sense.
 static func saved_package(p) -> Dictionary:
@@ -191,6 +261,16 @@ func reset() -> void:
 	deliveries = 0
 	wallets = 0
 	tags.clear()
+	stash = 0
+	rep = 0
+	crews = {}
+	turf = {}
+	weapons = []
+	ammo = {}
+	jobs_done = []
+	contacts_met = []
+	pos = []
+	business_levels = {}
 	_since_crime = 999.0
 	_bust_grace = 0.0
 	cash_changed.emit(cash)

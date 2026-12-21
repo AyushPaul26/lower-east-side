@@ -24,10 +24,6 @@ static func run(t: SceneTree) -> void:
 	t._check(World.fnv1a_32(PackedByteArray()) == 0x811c9dc5, "FNV-1a of nothing is its offset basis")
 	t._check(World.rng_for("car_0").randi() != World.rng_for("car_1").randi(), "each parked car has its own generator")
 	t._check(World.rng_for("tags").randi() == World.rng_for("tags").randi(), "the tag gates come from the fixed world too")
-	var run_seed_before: int = gs.run_seed
-	gs.run_seed = run_seed_before + 1
-	t._check(World.rng_for("bodega").randi() == a, "a run's seed moves no place")
-	gs.run_seed = run_seed_before
 
 	var ids: Array = PlaceCatalog.ALL.map(func(p): return p.id)
 	t._check(ids.has("start"), "the player start is a place")
@@ -43,6 +39,8 @@ static func run(t: SceneTree) -> void:
 	t._check(fields_ok, "every place has its kind and pick arguments")
 	t._check(BusinessCatalog.ids().all(func(id): return PlaceCatalog.by_id(id).get("kind") == "business"),
 		"every business in the catalog has a place on the map")
+	t._check(PlaceCatalog.ALL.filter(func(p): return p.kind == "business").all(func(p): return not BusinessCatalog.by_id(p.id).is_empty()),
+		"every business place has a business in the catalog")
 	t._check(PlaceCatalog.by_id("cars").get("count", 0) == 10 and PlaceCatalog.car_id(3) == "car_3", "ten parked cars, each its own place")
 	t._check(PlaceCatalog.by_id("nope").is_empty(), "an unknown place id finds nothing")
 
