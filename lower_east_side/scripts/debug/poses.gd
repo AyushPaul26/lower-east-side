@@ -124,6 +124,17 @@ func run(dt: Node) -> void:
 		await _pose_cop_alert(dt)
 	if pose in ["tag", "tagged"]:
 		await _pose_tag(dt, pose == "tagged")
+	if pose == "pause_keys":
+		await _pose_pause_keys(dt)
+
+## --pose=pause_keys: the pause menu open, to see that the keys list fits the screen.
+func _pose_pause_keys(dt: Node) -> void:
+	await dt.get_tree().create_timer(0.5).timeout
+	var menu := dt.get_tree().get_first_node_in_group("pause_menu")
+	if menu:
+		menu.open()
+	await dt.get_tree().create_timer(0.5).timeout
+	_shoot(dt)
 
 ## --pose=witness: park a car beside the nearest walker, break in, and catch them running off.
 func _pose_witness(dt: Node) -> void:

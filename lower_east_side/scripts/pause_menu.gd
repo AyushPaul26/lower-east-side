@@ -18,6 +18,7 @@ var pause_on_focus_loss := pauses_on_focus_loss(DisplayServer.get_name() == "hea
 static func pauses_on_focus_loss(headless: bool, switches: Dictionary) -> bool:
 	return not headless and switches.is_empty()
 var _box: VBoxContainer
+var _scroll: ScrollContainer
 var _resume: Button
 var _fullscreen: CheckBox
 var about: Label  # goal, controls and credits, from the HUD
@@ -50,9 +51,19 @@ func _build() -> void:
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	add_child(panel)
 
+	# The list is taller than a small window once the keys are in, so it scrolls; focus
+	# moving to a row (keyboard or controller) scrolls to it.
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
+	panel.add_child(_scroll)
+	if is_inside_tree():  # tests build the menu without a tree
+		_fit_scroll()
+		get_viewport().size_changed.connect(_fit_scroll)
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 12)
-	panel.add_child(_box)
+	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_box)
 
 	var title := Label.new()
 	title.text = "PAUSED"
@@ -76,6 +87,11 @@ func _build() -> void:
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	about.custom_minimum_size = Vector2(592, 0)
 	_box.add_child(about)
+
+## Keeps the scrolling list inside the window: the panel's margins and a gap each side.
+func _fit_scroll() -> void:
+	var h := get_viewport().get_visible_rect().size.y
+	_scroll.custom_minimum_size = Vector2(0, clampf(h - 120.0, 240.0, 760.0))
 
 ## Adds a button to the end of the panel.
 func add_button(text: String, action: Callable) -> Button:
