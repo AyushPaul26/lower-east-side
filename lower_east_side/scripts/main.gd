@@ -10,7 +10,7 @@ extends Node3D
 ##   placement.gd     curbside and parking spots, open-ground checks
 ##   signs.gd         street-corner and shop signs
 ##   cop_director.gd  cops on foot by heat level, and the patrol car
-##   debug_tools.gd   autotest, screenshot poses (debug builds only)
+##   debug/           autotest, screenshot poses (debug builds only)
 ## and one script per hustle, business and piece of street life; the README lists them.
 
 const BusinessCatalog := preload("res://scripts/catalog/businesses.gd")
@@ -62,7 +62,7 @@ const CityBuilder := preload("res://scripts/city_builder.gd")
 const Placement := preload("res://scripts/placement.gd")
 const Signs := preload("res://scripts/signs.gd")
 const CopDirector := preload("res://scripts/cop_director.gd")
-const DebugTools := preload("res://scripts/debug_tools.gd")
+const DebugTools := preload("res://scripts/debug/debug_tools.gd")
 const QuietRun := preload("res://scripts/quiet_run.gd")
 const PauseMenu := preload("res://scripts/pause_menu.gd")
 const Waypoint := preload("res://scripts/waypoint.gd")

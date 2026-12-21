@@ -3,7 +3,7 @@ extends RefCounted
 ## non-zero exit names its reason in an AUTOTEST FAIL line.
 
 const GROUP := "reliability"
-const DebugTools := preload("res://scripts/debug_tools.gd")
+const DebugTools := preload("res://scripts/debug/debug_tools.gd")
 
 ## A debug_tools node whose quit is recorded instead of ending the test run.
 static func _tools(t: SceneTree, switches: Dictionary) -> Node:

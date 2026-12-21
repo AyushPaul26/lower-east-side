@@ -159,7 +159,7 @@ There are no hand-built levels. At startup the game reads an OpenStreetMap expor
 | [`settings.gd`](lower_east_side/scripts/settings.gd) | Settings, key bindings and the best time, kept in `settings.cfg` |
 | [`save_game.gd`](lower_east_side/scripts/save_game.gd) | Saving and continuing a run |
 | [`results.gd`](lower_east_side/scripts/results.gd) | The results screen after the goal |
-| [`debug_tools.gd`](lower_east_side/scripts/debug_tools.gd) | The autotest, continue check, screenshot poses and bench (debug builds only); the only script that reads the command line |
+| [`debug/debug_tools.gd`](lower_east_side/scripts/debug/debug_tools.gd) | The switches, watchdog and error catcher for the debug tools (debug builds only); the only script that reads the command line. It runs [`autotest.gd`](lower_east_side/scripts/debug/autotest.gd), [`continue_check.gd`](lower_east_side/scripts/debug/continue_check.gd), [`poses.gd`](lower_east_side/scripts/debug/poses.gd) and [`bench.gd`](lower_east_side/scripts/debug/bench.gd) beside it |
 | [`interactable.gd`](lower_east_side/scripts/interactable.gd) | The base for everything you press E at: its use area, prompt and floating title |
 | [`business.gd`](lower_east_side/scripts/business.gd), [`fence.gd`](lower_east_side/scripts/fence.gd), [`card_table.gd`](lower_east_side/scripts/card_table.gd), [`car_target.gd`](lower_east_side/scripts/car_target.gd) | The businesses, the fence, the card game and the parked cars (with their alarms) |
 | [`cop.gd`](lower_east_side/scripts/cop.gd), [`cop_alert.gd`](lower_east_side/scripts/cop_alert.gd) | A cop on foot and its arrest; the HUD's bust meter and arrows to cops out of view |

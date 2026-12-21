@@ -1,0 +1,596 @@
+extends RefCounted
+## --autotest: plays through the loop headless, one section per system, each a
+## sequence of `_check`s on the debug_tools.gd node that runs it. Reaches the game
+## through dt._placed, dt.player, dt._places and public methods only.
+
+const PlaceCatalog := preload("res://scripts/catalog/places.gd")
+const Poses := preload("res://scripts/debug/poses.gd")
+
+var dt: Node  # debug_tools.gd
+var _p: CharacterBody3D  # the player
+var _tree: SceneTree
+var _tcars: Array  # traffic at the start, to see it drive
+var _t0: Array
+var _turns0: Array
+var _peds: Array  # walkers at the start, to see them walk
+var _p0: Array
+var _laundromat  # null if the run has none
+var _real_elapsed := 0.0  # the clock before the night checks moved it
+
+## Logs a step and remembers it, so the watchdog can say where a stalled run stopped.
+func _log(msg) -> void:
+	dt._step = str(msg)
+	print("AUTOTEST ", msg, " | cash=", GameState.cash, " heat=", snappedf(GameState.heat, 0.1))
+
+func run(debug_tools: Node) -> void:
+	dt = debug_tools
+	_p = dt.player
+	_tree = dt.get_tree()
+	_log("start")
+	if not await _placement():
+		dt._finish_autotest()
+		return
+	await _cars_and_fence()
+	await _cards_and_dice()
+	await _cops()
+	await _bodega()
+	await _laundromat_buy()
+	_traffic_and_walkers()
+	await _goal()
+	await _pizzeria()
+	await _night()
+	await _courier()
+	_pickpocket()
+	await _tags()
+	await _camera_by_wall()
+	await _witnesses()
+	await _lamps()
+	await _pigeons()
+	dt._finish_autotest()
+
+## The walkers and every catalog place: the fixed world is chosen so they all fit.
+## Returns false if a place is missing, which ends the run.
+func _placement() -> bool:
+	_tcars = _tree.get_nodes_in_group("traffic")
+	_t0 = _tcars.map(func(c): return c.global_position)
+	_turns0 = _tcars.map(func(c): return c.path)
+	_peds = _tree.get_nodes_in_group("pedestrians")
+	_p0 = _peds.map(func(n): return n.global_position)
+	dt._check(_peds.size() == 12, "12 people walk the sidewalks (got %d)" % _peds.size())
+	# Every catalog place was placed: the fixed world (world.gd) is chosen so they all fit.
+	var keys := []
+	for spec in PlaceCatalog.ALL:
+		if spec.kind == "cars":
+			dt._check(dt._placed.cars.size() == spec.count, "all %d parked cars were placed (got %d)" % [spec.count, dt._placed.cars.size()])
+		elif spec.kind != "start":
+			keys.append(spec.id)
+	for key in keys:
+		dt._check(dt._placed.has(key), "%s was placed" % key)
+		if not dt._placed.has(key):
+			return false
+		var n: Node3D = dt._placed[key]
+		var xz := Vector2(n.global_position.x, n.global_position.z)
+		_log("placement %s open=%s free_dirs_1m=%d on_road=%s" % [key, dt._places.is_open(xz), dt._places.clearance(xz, 1.0), dt._places.on_road(xz, 0.0)])
+		dt._check(dt._places.is_open(xz) and not dt._places.on_road(xz, 0.0), "%s sits on open sidewalk" % key)
+	await _tree.process_frame  # process_frame fires before _process, so wait two
+	await _tree.process_frame
+	return true
+
+## Break into cars and sell the goods, the fence's wanted item, and an alarm car.
+func _cars_and_fence() -> void:
+	var p := _p
+	var placed: Dictionary = dt._placed
+	var start_wp := _tree.get_first_node_in_group("waypoint")
+	dt._check(start_wp != null and start_wp.target == "car", "a fresh run's waypoint points to a car to break into")
+	# The first three cars are plain, so their heat stays below a chase; a fourth tests an alarm.
+	for car in placed.cars.slice(0, 3):
+		car.alarm = false
+	for car in placed.cars.slice(0, 3):
+		p.global_position = car.global_position + Vector3(0, 0.5, 0)
+		await _tree.create_timer(0.3).timeout
+		var heat_before := GameState.heat
+		car.use(p)
+		_log("car -> carrying '%s'" % p.carrying)
+		dt._check(p.carrying != "", "breaking into a car gives an item")
+		dt._check(GameState.heat > heat_before, "breaking into a car raises heat")
+		p.global_position = placed.fence.global_position + Vector3(0, 0.5, 0)
+		await _tree.create_timer(0.3).timeout
+		_log("fence prompt: " + placed.fence.prompt(p))
+		var wp := _tree.get_first_node_in_group("waypoint")
+		dt._check(wp != null and wp.target == "fence", "the waypoint points to the fence while carrying goods")
+		var cash_before := GameState.cash
+		placed.fence.use(p)
+		_log("sold")
+		dt._check(p.carrying == "" and GameState.cash > cash_before, "the fence buys the item")
+	dt._calm_down()
+	# #52: the fence pays double for the item it wants right now.
+	var want: String = placed.fence.wanted()
+	p.carry(want)
+	p.global_position = placed.fence.global_position + Vector3(0, 0.5, 0)
+	await _tree.create_timer(0.3).timeout
+	_log("fence prompt with the wanted item: " + placed.fence.prompt(p))
+	var cash_want := GameState.cash
+	placed.fence.use(p)
+	dt._check(GameState.cash == cash_want + placed.fence.PRICES[want] * 2, "the fence pays double for the wanted %s" % want)
+	# #50: an alarm car gives pricier goods and much more heat.
+	var alarm_car = placed.cars[3] if placed.cars.size() > 3 else null
+	if alarm_car:
+		alarm_car.alarm = true
+		p.global_position = alarm_car.global_position + Vector3(0, 0.5, 0)
+		await _tree.create_timer(0.3).timeout
+		_log("alarm car prompt: " + alarm_car.prompt(p))
+		alarm_car.use(p)
+		_log("alarm car -> carrying '%s'" % p.carrying)
+		dt._check(p.carrying in alarm_car.ALARM_LOOT and GameState.heat >= alarm_car.ALARM_HEAT - 0.5,
+			"an alarm car gives pricey goods and adds the alarm heat")
+		p.carry("")
+		dt._calm_down()
+
+## The card game's timing bar (a miss, then a perfect) and street dice (a natural, then craps).
+func _cards_and_dice() -> void:
+	var p := _p
+	var placed: Dictionary = dt._placed
+	var hud = dt.hud
+	p.global_position = placed.cards.global_position + Vector3(0, 0.5, 0)
+	await _tree.create_timer(0.3).timeout
+	var cash_cards := GameState.cash
+	placed.cards.use(p)
+	hud.set_needle_time(0.0)
+	hud.resolve_timing()
+	_log("card game (timing at start, should miss)")
+	dt._check(GameState.cash == cash_cards and not p.frozen, "a missed card game pays nothing and frees the player")
+	await _tree.create_timer(3.2).timeout
+	GameState.heat = 0.0
+	cash_cards = GameState.cash
+	placed.cards.use(p)
+	hud.force_needle_to_perfect()
+	hud.resolve_timing()
+	_log("card game (forced perfect)")
+	dt._check(GameState.cash == cash_cards + 90, "a perfect card game pays $90")
+	# #39: street dice, a natural 7 then craps, with fixed dice.
+	GameState.heat = 0.0
+	p.global_position = placed.dice.global_position + Vector3(0, 0.5, 0)
+	await _tree.create_timer(0.3).timeout
+	_log("dice prompt: " + placed.dice.prompt(p))
+	for game in [[[3, 4], 25], [[1, 1], -25]]:
+		var cash_dice := GameState.cash
+		placed.dice.use(p)
+		var dp = placed.dice.panel
+		dt._check(dp != null and p.frozen, "the dice game opens its panel")
+		if dp == null:
+			break
+		var faces: Array = game[0].duplicate()
+		dp.roll = func() -> int: return faces.pop_front()
+		dp.roll_dice()
+		var t := 0.0
+		while placed.dice.panel != null and t < 6.0:
+			await _tree.create_timer(0.1).timeout
+			t += 0.1
+		_log("dice game %s" % [game[0]])
+		dt._check(GameState.cash == cash_dice + game[1] and not p.frozen, "street dice pays or takes the $25 stake (%+d)" % game[1])
+		await _tree.create_timer(3.2).timeout
+		GameState.heat = 0.0
+
+## Heat brings cops within 1.5 s, and the patrol car runs its lights.
+func _cops() -> void:
+	GameState.add_heat(60)
+	# #16: spawn points are filtered by distance, so the first director tick
+	# should bring a cop. Allow 1.5 s for the tick, but no longer.
+	var waited := 0.0
+	while _tree.get_nodes_in_group("cops").is_empty() and waited < 1.5:
+		await _tree.create_timer(0.1).timeout
+		waited += 0.1
+	_log("after %.1fs, heat level %d, cops %d" % [waited, GameState.heat_level(), _tree.get_nodes_in_group("cops").size()])
+	dt._check(_tree.get_nodes_in_group("cops").size() > 0, "cops come within 1.5 s when heat is above 50")
+	var patrols := _tree.get_nodes_in_group("patrol")
+	dt._check(patrols.size() == 1, "one patrol car drives the streets (got %d)" % patrols.size())
+	if patrols.size() == 1:
+		dt._check(patrols[0].lights, "the patrol car runs its lights while you're wanted")
+	# Clear the chase first, so a bust can't change the cash checks below.
+	dt._calm_down()
+
+## Buy the bodega, let its register fill, collect, and lay low in it.
+func _bodega() -> void:
+	var p := _p
+	var bodega = dt._placed.bodega
+	GameState.add_cash(600 - GameState.cash if GameState.cash < 600 else 0)
+	p.global_position = bodega.global_position + Vector3(0, 0.5, 0)
+	await _tree.create_timer(0.3).timeout
+	_log("bodega prompt: " + bodega.prompt(p))
+	var cash_buy := GameState.cash
+	bodega.use(p)
+	_log("bought bodega, owned=%s" % bodega.owned)
+	dt._check(bodega.owned and GameState.cash == cash_buy - bodega.price, "buying the bodega costs its price")
+	await _tree.create_timer(11.0).timeout
+	_log("bodega register $%d" % bodega.register)
+	dt._check(bodega.register > 0, "the bodega register fills over time")
+	var cash_collect := GameState.cash
+	var takings: int = bodega.register
+	bodega.use(p)
+	_log("collected")
+	dt._check(GameState.cash == cash_collect + takings and bodega.register == 0, "collecting moves the register into cash")
+	# #51: standing in the bodega you own cools heat fast. add_heat starts the usual
+	# 6 s wait, so any drop in the next second comes from laying low.
+	dt._calm_down()
+	GameState.add_heat(40.0)
+	_log("lay low prompt: " + bodega.prompt(p).replace("\n", " / "))
+	await _tree.create_timer(1.0).timeout
+	_log("after 1 s laying low")
+	dt._check(GameState.heat < 40.0 - bodega.LAY_LOW_RATE * 0.7, "laying low in the bodega cools heat fast")
+	dt._calm_down()
+
+## With the bodega owned, the waypoint points to the laundromat; buy it.
+func _laundromat_buy() -> void:
+	var p := _p
+	_laundromat = dt._placed.get("laundromat")
+	if _laundromat:
+		GameState.add_cash(maxi(_laundromat.price - GameState.cash, 0))
+		await _tree.create_timer(0.1).timeout
+		var lwp := _tree.get_first_node_in_group("waypoint")
+		dt._check(lwp != null and lwp.target == "laundromat", "with the bodega owned, the waypoint points to the laundromat")
+		p.global_position = _laundromat.global_position + Vector3(0, 0.5, 0)
+		await _tree.create_timer(0.3).timeout
+		_log("laundromat prompt: " + _laundromat.prompt(p))
+		var cash_l := GameState.cash
+		_laundromat.use(p)
+		dt._check(_laundromat.owned and GameState.cash == cash_l - _laundromat.price and GameState.owned.has("laundromat"),
+			"buying the laundromat costs its price")
+
+## Traffic drove and took other streets; people walked, and never through buildings (#53).
+func _traffic_and_walkers() -> void:
+	var moved := []
+	var changed := 0
+	for i in _tcars.size():
+		moved.append(snappedf(_tcars[i].global_position.distance_to(_t0[i]), 0.1))
+		if _tcars[i].path != _turns0[i]:
+			changed += 1
+	_log("traffic moved %s, %d cars took another street" % [str(moved), changed])
+	dt._check(_tcars.is_empty() or moved.any(func(d): return d > 5.0), "traffic drives")
+	var walked := 0
+	var indoors := []
+	for i in _peds.size():
+		if not is_instance_valid(_peds[i]):
+			continue
+		if _peds[i].global_position.distance_to(_p0[i]) > 3.0:
+			walked += 1
+		var xz := Vector2(_peds[i].global_position.x, _peds[i].global_position.z)
+		if not dt._places.is_open(xz):
+			indoors.append(xz)
+	_log("pedestrians: %d of %d walked, %d inside a building" % [walked, _peds.size(), indoors.size()])
+	dt._check(walked >= _peds.size() / 2, "people walk the sidewalks (%d of %d moved)" % [walked, _peds.size()])
+	dt._check(indoors.is_empty(), "nobody walks inside a building %s" % str(indoors))
+
+## Reaching the goal opens the results screen, which pauses the game until closed (#14).
+func _goal() -> void:
+	GameState.add_cash(GameState.GOAL_CASH)
+	_log("goal_done=%s" % GameState.goal_done)
+	dt._check(GameState.goal_done, "owning a business with $%d reaches the goal" % GameState.GOAL_CASH)
+	var results := _tree.get_first_node_in_group("results")
+	await _tree.create_timer(results.DELAY + 0.5).timeout
+	dt._check(results.visible and _tree.paused, "the results screen opens after the goal and pauses the game")
+	results.close()
+	dt._check(not _tree.paused, "keep playing resumes the game")
+
+## #49: with the laundromat owned, the pizzeria is next. Empty the other registers
+## first, so collecting them doesn't come before it.
+func _pizzeria() -> void:
+	var p := _p
+	var pizzeria = dt._placed.get("pizzeria")
+	if pizzeria and _laundromat:
+		dt._placed.bodega.register = 0
+		_laundromat.register = 0
+		GameState.add_cash(maxi(pizzeria.price - GameState.cash, 0))
+		await _tree.create_timer(0.1).timeout
+		var zwp := _tree.get_first_node_in_group("waypoint")
+		dt._check(zwp != null and zwp.target == "pizzeria", "with the laundromat owned, the waypoint points to the pizzeria")
+		p.global_position = pizzeria.global_position + Vector3(0, 0.5, 0)
+		await _tree.create_timer(0.3).timeout
+		_log("pizzeria prompt: " + pizzeria.prompt(p))
+		var cash_z := GameState.cash
+		pizzeria.use(p)
+		dt._check(pizzeria.owned and GameState.cash == cash_z - pizzeria.price and GameState.owned.has("pizzeria"),
+			"buying the pizzeria costs its price")
+
+## #54: jump the clock to night: the sun dims, windows light, crimes draw less heat.
+func _night() -> void:
+	var sun: DirectionalLight3D = dt.get_parent().get_node("Sun")
+	var day_sun := sun.light_energy
+	_real_elapsed = GameState.elapsed
+	GameState.elapsed = 480.0 * 0.7
+	await _tree.process_frame
+	await _tree.process_frame
+	_log("night: sun %.2f (day %.2f), heat scale %.2f" % [sun.light_energy, day_sun, GameState.heat_scale])
+	dt._check(sun.light_energy < day_sun * 0.5 and GameState.heat_scale < 1.0, "at night the sun dims and crimes draw less heat")
+	dt._calm_down()
+	GameState.add_heat(20.0)
+	dt._check(GameState.heat < 20.0, "a crime at night adds less heat (%.1f of 20)" % GameState.heat)
+	dt._calm_down()
+	GameState.elapsed = _real_elapsed
+	await _tree.process_frame
+	dt._check(is_equal_approx(sun.light_energy, day_sun) and GameState.heat_scale == 1.0, "back in daylight the light and heat are normal")
+
+## Package runs: take one from the courier, follow the arrow, deliver for the pay.
+func _courier() -> void:
+	var p := _p
+	var hud = dt.hud
+	var courier = dt._placed.get("courier")
+	dt._check(courier != null, "courier was placed")
+	if courier:
+		var cxz := Vector2(courier.global_position.x, courier.global_position.z)
+		dt._check(dt._places.is_open(cxz) and not dt._places.on_road(cxz, 0.0), "courier sits on open sidewalk")
+		dt._calm_down()
+		GameState.courier_wait = 0.0
+		p.global_position = courier.global_position + Vector3(0, 0.5, 0)
+		await _tree.create_timer(0.3).timeout
+		_log("courier prompt: " + courier.prompt(p))
+		var heat_pkg := GameState.heat
+		courier.use(p)
+		var pkg: Dictionary = GameState.package
+		dt._check(not pkg.is_empty(), "the courier hands over a package")
+		if not pkg.is_empty():
+			var dxz := Vector2(pkg.x, pkg.z)
+			var dist := dxz.distance_to(cxz)
+			_log("package to %.0f m away, %.0f s, $%d" % [dist, pkg.left, pkg.pay])
+			dt._check(dist >= courier.MIN_DIST and dist <= courier.MAX_DIST, "the drop-off is 120 to 300 m away (%.0f m)" % dist)
+			dt._check(dt._places.is_open(dxz) and not dt._places.on_road(dxz, 0.0), "the drop-off is on open sidewalk")
+			dt._check(GameState.heat > heat_pkg and GameState.heat <= heat_pkg + courier.PICKUP_HEAT, "a pickup adds a little heat")
+			await _tree.process_frame
+			await _tree.process_frame
+			var dwp := _tree.get_first_node_in_group("waypoint")
+			dt._check(dwp != null and dwp.target == "drop", "the waypoint points to the drop-off while a package is on")
+			dt._check(hud.package_label.visible, "the HUD shows the package's time left: " + hud.package_label.text)
+			p.global_position = courier.drop.global_position + Vector3(0, 0.5, 0)
+			await _tree.create_timer(0.3).timeout
+			_log("drop-off prompt: " + courier.drop.prompt(p))
+			var cash_pkg := GameState.cash
+			var pay: int = pkg.pay
+			var near = p.nearest_interactable()
+			dt._check(near == courier.drop, "standing at the drop-off, E hands the package over")
+			if near:
+				near.use(p)
+			dt._check(GameState.cash == cash_pkg + pay and pay >= courier.MIN_PAY and pay <= courier.MAX_PAY and GameState.deliveries == 1,
+				"delivering the package pays $%d" % pay)
+			await _tree.process_frame  # process_frame fires before _process, so wait two
+			await _tree.process_frame
+			dt._check(GameState.package.is_empty() and not hud.package_label.visible, "the run ends and the timer goes")
+		dt._calm_down()
+
+## Pickpocketing: from behind a walker, E lifts a wallet; from in front it doesn't.
+func _pickpocket() -> void:
+	var p := _p
+	var mark: Node3D = null
+	for ped in _tree.get_nodes_in_group("pedestrians"):
+		if not ped.fleeing() and ped.path.size() >= 2 and ped.pickpocket != null:
+			mark = ped
+			break
+	dt._check(mark != null, "there is a walker to pick a pocket from")
+	if mark:
+		dt._calm_down()
+		var pp = mark.pickpocket
+		pp.notice_chance = 0.0
+		var face: Vector3 = mark.heading3()
+		p.global_position = mark.global_position + face * 1.0 + Vector3(0, 0.5, 0)
+		dt._check(pp.prompt(p) == "", "no wallet to lift from in front of a walker")
+		p.global_position = mark.global_position - face * 1.0 + Vector3(0, 0.5, 0)
+		_log("pickpocket prompt: " + pp.prompt(p))
+		var cash_pp := GameState.cash
+		var wallets_pp: int = GameState.wallets
+		pp.use(p)
+		var got := GameState.cash - cash_pp
+		dt._check(GameState.wallets == wallets_pp + 1 and got >= pp.PAY_MIN and got <= pp.PAY_MAX,
+			"from behind, E lifts a wallet for $%d" % got)
+		dt._check(pp.prompt(p) == "", "the same walker can't be lifted again straight away")
+		pp.notice_chance = pp.NOTICE_CHANCE
+		dt._calm_down()
+
+## Camera feel: next to a real facade, with the arm grazing it, the camera keeps
+## clear of every wall.
+func _camera_by_wall() -> void:
+	var p := _p
+	var wall_plane = Poses.stand_by_wall(dt)
+	dt._check(wall_plane != null, "there is a facade within 12 m of the player or a business")
+	if wall_plane != null:
+		await _tree.create_timer(0.5).timeout
+		var cam: Camera3D = dt.get_viewport().get_camera_3d()
+		var ball := SphereShape3D.new()
+		ball.radius = 0.2
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = ball
+		q.transform = Transform3D(Basis(), cam.global_position)
+		q.exclude = [p.get_rid()]
+		q.collision_mask = 1  # buildings and traffic, what the camera arm collides with
+		var touching := p.get_world_3d().direct_space_state.intersect_shape(q, 1)
+		var back := cam.global_position.distance_to(p.global_position + Vector3(0, 1.6, 0))
+		_log("camera by a wall: %.2f m back, %.2f m off the facade" % [back, absf(wall_plane.distance_to(cam.global_position))])
+		# How far back it can go depends on what else stands behind the player, so only log that.
+		dt._check(touching.is_empty(), "by a wall, the camera keeps 0.2 m clear of every wall")
+
+## Witnesses: a break-in beside a walker sends them running, off the buildings, and adds a little heat.
+func _witnesses() -> void:
+	var p := _p
+	var walker: Node3D = null
+	for ped in _tree.get_nodes_in_group("pedestrians"):
+		if walker == null or ped.global_position.distance_to(p.global_position) < walker.global_position.distance_to(p.global_position):
+			walker = ped
+	var wcar = dt._placed.cars[0]
+	if walker and wcar:
+		dt._calm_down()
+		p.carry("")
+		wcar.alarm = false
+		wcar.looted = false
+		wcar.global_position = walker.global_position + Vector3(3, 0, 0)
+		p.global_position = wcar.global_position + Vector3(0, 0.5, 0)
+		var w0 := walker.global_position
+		wcar.use(p)
+		_log("break-in beside a walker")
+		dt._check(walker.fleeing() and is_equal_approx(GameState.heat, wcar.HEAT + walker.WITNESS_HEAT),
+			"a walker who sees a break-in runs and adds %d heat (heat %.1f)" % [walker.WITNESS_HEAT, GameState.heat])
+		var off_street := []
+		var ran := 0.0  # along the sidewalk, so turning back at a wall still counts
+		for i in 10:
+			await _tree.create_timer(0.1).timeout
+			ran += walker.global_position.distance_to(w0)
+			w0 = walker.global_position
+			for ped in _tree.get_nodes_in_group("pedestrians"):
+				if not dt._places.is_open(Vector2(ped.global_position.x, ped.global_position.z)):
+					off_street.append(ped.global_position)
+		_log("the witness ran %.1f m in 1 s" % ran)
+		dt._check(ran > 1.5 * walker.SPEED, "the witness runs off faster than a stroll")
+		dt._check(off_street.is_empty(), "nobody runs into a building %s" % str(off_street))
+		await _tree.create_timer(walker.FLEE_TIME).timeout
+		dt._check(not walker.fleeing(), "the witness goes back to strolling")
+		p.carry("")
+		dt._calm_down()
+
+## Street lamps along the sidewalks, never in the road or a building; they and the
+## car lights come on at night and go off by day.
+func _lamps() -> void:
+	var lamps = dt.get_parent().find_child("StreetLights", true, false)
+	dt._check(lamps != null and lamps.spots.size() >= 50, "street lamps line the main streets (%d)" % (lamps.spots.size() if lamps else 0))
+	if lamps:
+		var bad: Array = lamps.spots.filter(func(sp): return not dt._places.is_open(sp.p) or dt._places.on_road(sp.p, 0.0))
+		dt._check(bad.is_empty(), "no street lamp stands in the road or a building (%d do)" % bad.size())
+		var lit_cars := func() -> int: return _tcars.filter(func(c): return is_instance_valid(c) and c.light_mesh.visible).size()
+		GameState.elapsed = 480.0 * 0.1  # mid-morning, whatever the clock says by now
+		await _tree.process_frame
+		await _tree.process_frame
+		dt._check(not lamps.pools_visible() and lit_cars.call() == 0, "by day the lamps and car lights are off")
+		GameState.elapsed = 480.0 * 0.7
+		await _tree.process_frame
+		await _tree.process_frame
+		var real: int = lamps.lit_count()
+		_log("night lights: %d lamps, %d real lights, %d cars lit" % [lamps.spots.size(), real, lit_cars.call()])
+		dt._check(lamps.pools_visible() and real > 0 and real <= lamps.REAL_LIGHTS, "at night the lamps glow, with only a few real lights")
+		dt._check(_tcars.is_empty() or lit_cars.call() > 0, "at night the cars have their lights on")
+		GameState.elapsed = _real_elapsed
+		await _tree.process_frame
+
+## Pigeons: flocks peck on open sidewalk near the player, stay put while the player
+## stands a way off, and scatter into the air when the player sprints through one.
+func _pigeons() -> void:
+	var birds = _tree.get_first_node_in_group("pigeons")
+	dt._check(birds != null, "pigeons were spawned")
+	if birds == null:
+		return
+	dt._calm_down()
+	birds.dark_override = 0.0  # a day without rain, whatever the clock and the sky say
+	birds.rain_override = 0.0
+	# Hold the traffic still, so no passing car scares the flock first.
+	var cars := _tree.get_nodes_in_group("traffic")
+	for c in cars:
+		c.set_physics_process(false)
+	birds.respawn()
+	await _tree.process_frame
+	var pxz := Vector2(_p.global_position.x, _p.global_position.z)
+	var near: Array = birds.flocks_near(pxz, birds.START_MAX + 1.0)
+	_log("pigeons: %d flocks, %d birds, %d near the player" % [birds.flocks.size(), birds.bird_count(), near.size()])
+	dt._check(near.size() >= 2 and birds.bird_count() <= birds.MAX_BIRDS, "flocks of pigeons peck near the player (%d)" % near.size())
+	dt._check(birds.flocks.all(func(f): return f.birds.size() >= birds.FLOCK_MIN and f.birds.size() <= birds.FLOCK_MAX), "each flock has 5 to 12 birds")
+	var off: Array = birds.flocks.filter(func(f): return not dt._places.is_open(f.c) or dt._places.on_road(f.c, 0.0))
+	dt._check(off.is_empty(), "pigeons stand on open sidewalk, not in the road or a building (%d don't)" % off.size())
+	var f = null
+	for fl in near:
+		var clear: bool = cars.all(func(c): return Vector2(c.global_position.x, c.global_position.z).distance_to(fl.c) > 12.0)
+		if clear and (f == null or fl.c.distance_to(pxz) < f.c.distance_to(pxz)):
+			f = fl
+	if f == null:
+		dt._check(false, "a flock clear of the traffic to sprint through")
+	else:
+		var along: Vector2 = f.dir
+		var from: Vector2 = f.c - along * 8.0
+		_p.global_position = Vector3(from.x, 0.6, from.y)
+		await _tree.create_timer(0.5).timeout
+		dt._check(f.state == birds.GROUND, "a flock pecks on while the player stands 8 m off")
+		var scared: int = birds.scatters
+		var step: Vector3 = Vector3(along.x, 0.0, along.y) * _p.sprint_speed / Engine.physics_ticks_per_second
+		for i in int(16.0 / step.length()):
+			await _tree.physics_frame
+			_p.global_position += step
+		_log("sprinted through a flock: %s" % birds.last_reason)
+		dt._check(birds.scatters > scared and f.state == birds.FLYING and birds.last_reason in ["run", "close"],
+			"sprinting through a flock scatters it (%s)" % birds.last_reason)
+		await _tree.create_timer(0.8).timeout
+		dt._check(f.birds.all(func(b): return b.p.y > 1.0), "the scattered pigeons fly up")
+	for c in cars:
+		if is_instance_valid(c):
+			c.set_physics_process(true)
+	birds.dark_override = -1.0
+	birds.rain_override = -1.0
+
+## Graffiti: the spots sit on bare sidewalk fronts; tagging one pays the crew's fee,
+## draws a little heat and leaves the decal; walking off stops it; with nothing more
+## pressing the arrow points to a gate; tagging every spot pays the bonus.
+func _tags() -> void:
+	var p := _p
+	var placed: Dictionary = dt._placed
+	var hud = dt.hud
+	var spots: Array = placed.get("tags", [])
+	dt._check(spots.size() >= 8 and spots.size() <= 12, "8 to 12 tag spots were placed (got %d)" % spots.size())
+	if spots.size() < 2:
+		return
+	var crowded := 0
+	for s in spots:
+		var xz := Vector2(s.global_position.x, s.global_position.z)
+		dt._check(dt._places.is_open(xz) and not dt._places.on_road(xz, 0.0), "the tag spot at %s is on open sidewalk" % xz)
+		for o in spots:
+			if o != s and o.global_position.distance_to(s.global_position) < s.SPACING - 0.01:
+				crowded += 1
+	dt._check(crowded == 0, "tag spots are at least %d m apart" % spots[0].SPACING)
+	dt._calm_down()
+	var spot = spots[0]
+	p.global_position = spot.global_position + Vector3(0, 0.5, 0)
+	await _tree.create_timer(0.3).timeout
+	_log("tag prompt: " + spot.prompt(p))
+	var cash_t := GameState.cash
+	var tags_t := GameState.tags.size()
+	spot.use(p)
+	await _tree.create_timer(0.5).timeout
+	dt._check(spot.spraying() and hud.spray_bar.visible and hud.spray_bar.value > 0.0, "spraying a tag shows its progress in the HUD")
+	dt._check(GameState.cash == cash_t and not spot.tagged, "a tag pays nothing until it's finished")
+	await _tree.create_timer(spot.SPRAY_TIME).timeout
+	_log("tagged a gate for $%d" % spot.pay)
+	var witness_max: float = spot.Pedestrian.WITNESS_HEAT
+	dt._check(spot.tagged and GameState.tags.size() == tags_t + 1 and GameState.cash == cash_t + spot.pay
+		and spot.pay >= spot.PAY_MIN and spot.pay <= spot.PAY_MAX, "a finished tag pays the crew's $%d" % spot.pay)
+	var hs := GameState.heat_scale
+	dt._check(GameState.heat >= spot.HEAT * hs - 0.01 and GameState.heat <= (spot.HEAT + witness_max) * hs + 0.01,
+		"a tag draws a little heat (%.1f)" % GameState.heat)
+	dt._check(spot.gate.visible and spot.paint_progress() == 1.0 and spot.chalk_level() == 0.0
+		and not spot.can.visible, "the tag stays on the gate, and the chalk and spray can are gone")
+	dt._check(spot.prompt(p) == "" and not hud.spray_bar.visible, "a tagged gate can't be tagged again, and the bar goes")
+	dt._calm_down()
+	# Walking off halfway stops the spraying, with no pay and no tag.
+	var other = spots[1]
+	p.global_position = other.global_position + Vector3(0, 0.5, 0)
+	await _tree.create_timer(0.3).timeout
+	var cash_o := GameState.cash
+	other.use(p)
+	await _tree.create_timer(0.6).timeout
+	p.global_position = other.global_position + Vector3(0, 0.5, 0) + Vector3(other.REACH + 3.0, 0, 0)
+	await _tree.create_timer(0.3).timeout
+	dt._check(not other.spraying() and not other.tagged and GameState.cash == cash_o and not hud.spray_bar.visible,
+		"walking off stops a tag, unpaid")
+	# With nothing more pressing, the arrow points to the nearest gate left to tag.
+	for key in ["bodega", "laundromat", "pizzeria"]:
+		if placed.has(key):
+			placed[key].register = 0
+	p.carry("")
+	var cars = placed.get("cars", [])
+	placed["cars"] = []  # no car left to break into, for this check
+	await _tree.process_frame
+	await _tree.process_frame
+	var wp := _tree.get_first_node_in_group("waypoint")
+	dt._check(wp != null and wp.target == "tag", "with nothing more pressing, the waypoint points to a gate to tag (got '%s')" % (wp.target if wp else "none"))
+	placed["cars"] = cars
+	# Every spot tagged pays the crew's bonus on top of the last fee.
+	var cash_all := GameState.cash
+	var fees := 0
+	for s in spots:
+		if not s.tagged:
+			fees += s.pay
+			s.finish()
+			dt._calm_down()
+	_log("every spot tagged")
+	dt._check(GameState.tags.size() == spots.size() and GameState.cash == cash_all + fees + spots[0].BONUS,
+		"tagging every spot pays the fees and the $%d bonus" % spots[0].BONUS)
+	dt._calm_down()

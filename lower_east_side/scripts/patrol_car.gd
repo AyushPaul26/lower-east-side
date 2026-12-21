@@ -251,6 +251,14 @@ func curb_spot() -> Vector2:
 	var here := Vector2(global_position.x, global_position.z)
 	return here + right * (half_width - lane + 0.8)
 
+## Stands the car still t metres along its current stretch of street, for a screenshot
+## pose; set `show_lights` first to have the lights on.
+func park(t: float) -> void:
+	_t = t
+	_speed = 0.0
+	hold = true
+	_apply()
+
 ## Stops at the curb for DROP_TIME with the lights on, to let a cop out.
 func pull_over() -> void:
 	_drop_t = DROP_TIME

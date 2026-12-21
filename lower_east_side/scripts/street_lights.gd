@@ -188,6 +188,14 @@ func nearest(to: Vector3, count: int) -> Array[Vector3]:
 	out.assign(by.slice(0, count))
 	return out
 
+## Whether the pools of light on the ground are showing (they are only at night).
+func pools_visible() -> bool:
+	return _pools.visible
+
+## How many of the few real lights are on right now.
+func lit_count() -> int:
+	return _lights.filter(func(l): return l.visible).size()
+
 func _ready() -> void:
 	process_priority = 1  # after day_night.gd, so the lamps follow it in the same frame
 

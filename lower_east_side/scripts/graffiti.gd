@@ -404,6 +404,15 @@ func _stop(why: String) -> void:
 	_show()
 	GameState.toast.emit(why)
 
+## How much of the tag the gate shows, 0 to 1 (the shader's own value), so the autotest
+## and the continue check needn't read the material.
+func paint_progress() -> float:
+	return float(_mat.get_shader_parameter("progress"))
+
+## 1 while the gate still shows its chalk outline, 0 once it is tagged.
+func chalk_level() -> float:
+	return float(_mat.get_shader_parameter("chalk"))
+
 func cop_near() -> bool:
 	if not is_inside_tree():
 		return false

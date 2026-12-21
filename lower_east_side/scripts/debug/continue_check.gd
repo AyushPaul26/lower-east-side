@@ -1,0 +1,129 @@
+extends RefCounted
+## --continue-check: buy the businesses, save, restart the scene from the save and check
+## the run comes back the same. Two passes of one function, told apart by `expect`.
+
+const SaveGame := preload("res://scripts/save_game.gd")
+const CONTINUE_SAVE := "user://_continue_check.json"
+
+## What the first pass saved. A static var outlives the scene reload, so the second
+## pass can compare against it.
+static var expect := {}
+
+## Called by main.gd (through DebugTools) before it reads the save: point it at a
+## scratch file, and start the first pass from a new run.
+static func begin() -> void:
+	SaveGame.path = CONTINUE_SAVE
+	if expect.is_empty():
+		SaveGame.erase()
+
+## Where every placed thing stands, rounded to centimetres, for comparing two launches.
+static func place_positions(placed: Dictionary) -> Dictionary:
+	var out := {}
+	for key in placed:
+		var v = placed[key]
+		if v is Node3D:
+			out[key] = Vector3(v.global_position).snapped(Vector3.ONE * 0.01)
+		elif v is Array and key == "cars":
+			out[key] = v.map(func(c): return Vector3(c.global_position).snapped(Vector3.ONE * 0.01))
+	return out
+
+func run(dt: Node) -> void:
+	var biz = dt._placed.get("bodega")
+	dt._check(biz != null, "the bodega was placed")
+	if biz == null:
+		dt._finish_continue_check()
+		return
+	if expect.is_empty():
+		_first_pass(dt, biz)
+		return
+	_second_pass(dt, biz)
+
+## First pass: buy the bodega, put something in the register, save, restart.
+func _first_pass(dt: Node, biz) -> void:
+	var player: CharacterBody3D = dt.player
+	var placed: Dictionary = dt._placed
+	GameState.add_cash(biz.price + 123)
+	biz.use(player)
+	biz.register = 75
+	var lm = placed.get("laundromat")
+	if lm:
+		GameState.add_cash(lm.price)
+		lm.restore(true, 0)
+		GameState.add_business(lm.id)
+		lm.register = 210
+	var pz = placed.get("pizzeria")
+	if pz:
+		pz.restore(true, 0)
+		GameState.add_business(pz.id)
+		pz.register = 480
+	player.carry("phone")
+	var cr = placed.get("courier")
+	if cr:
+		cr.use(player)  # a package run on the clock
+	var spots: Array = placed.get("tags", [])
+	var tag_at = null
+	if not spots.is_empty():
+		spots[0].finish()  # a tag on a gate
+		tag_at = spots[0].spot_xz()
+	var cars: Array = placed.get("cars", [])
+	if not cars.is_empty():
+		cars[0].restore_looted(50.0)  # a car broken into a moment ago
+	GameState.heat = 0.0  # the tag's heat, witness or not, goes; the 20 below stays under Wanted
+	GameState.add_heat(20.0)  # below Wanted, so no cops come for the restored run
+	dt.get_parent().save_run()
+	expect = {"pos": biz.global_position, "places": place_positions(placed), "register": 75, "cash": GameState.cash, "heat": GameState.heat,
+		"package": GameState.package.duplicate(), "tag": tag_at, "spots": spots.size(), "cars": cars.size()}
+	print("CONTINUE saved bodega at %s, cash %d" % [biz.global_position, GameState.cash])
+	dt._check(biz.owned and FileAccess.file_exists(SaveGame.path), "the run with an owned bodega was saved")
+	if not dt._failures.is_empty():
+		dt._finish_continue_check()
+		return
+	dt.get_tree().reload_current_scene.call_deferred()
+
+## Second pass: the scene was rebuilt from the save.
+func _second_pass(dt: Node, biz) -> void:
+	var player: CharacterBody3D = dt.player
+	var placed: Dictionary = dt._placed
+	var want: Dictionary = expect
+	print("CONTINUE restored bodega at %s, cash %d" % [biz.global_position, GameState.cash])
+	dt._check(biz.global_position.is_equal_approx(want.pos), "the bodega is back where it was (%s, saved %s)" % [biz.global_position, want.pos])
+	var now_places := place_positions(placed)
+	dt._check(now_places == want.places, "every place is where it was before the restart (%s, saved %s)" % [now_places, want.places])
+	dt._check(biz.owned and GameState.owned.has(biz.id), "the bodega is still owned")
+	dt._check(biz.register == want.register, "the register is restored (%d, saved %d)" % [biz.register, want.register])
+	var lm2 = placed.get("laundromat")
+	dt._check(lm2 != null and lm2.owned and lm2.register == 210 and GameState.owned.has("laundromat"),
+		"the laundromat is still owned with its register")
+	var pz2 = placed.get("pizzeria")
+	dt._check(pz2 != null and pz2.owned and pz2.register == 480 and GameState.owned.has("pizzeria"),
+		"the pizzeria is still owned with its register")
+	dt._check(GameState.cash == want.cash, "the cash is restored (%d, saved %d)" % [GameState.cash, want.cash])
+	dt._check(player.carrying == "phone", "the carried goods are restored (%s)" % player.carrying)
+	dt._check(GameState.heat > 0.0 and GameState.heat <= want.heat, "the heat is restored (%.1f, saved %.1f)" % [GameState.heat, want.heat])
+	var pkg: Dictionary = want.package
+	var cr2 = placed.get("courier")
+	dt._check(not pkg.is_empty() and cr2 != null, "a package run was saved")
+	if not pkg.is_empty() and cr2 != null:
+		var now: Dictionary = GameState.package
+		dt._check(not now.is_empty() and is_equal_approx(now.x, pkg.x) and is_equal_approx(now.z, pkg.z) and now.pay == pkg.pay
+			and now.left <= pkg.left + 0.01 and now.left > pkg.left - 10.0, "the package run is restored (%s, saved %s)" % [now, pkg])
+		dt._check(cr2.drop.visible and Vector2(cr2.drop.global_position.x, cr2.drop.global_position.z).is_equal_approx(Vector2(pkg.x, pkg.z)),
+			"the drop-off is back where it was")
+	var cars2: Array = placed.get("cars", [])
+	dt._check(want.cars > 0 and cars2.size() == want.cars, "the parked cars come back (%d, saved %d)" % [cars2.size(), want.cars])
+	if want.cars > 1 and cars2.size() == want.cars:
+		dt._check(cars2[0].looted and cars2[0].time_left() <= 50.0 and cars2[0].time_left() > 30.0,
+			"the car broken into before saving is still looted (%.1f s left)" % cars2[0].time_left())
+		dt._check(not cars2[1].looted, "the other cars are ready to break into")
+	var spots2: Array = placed.get("tags", [])
+	dt._check(want.tag != null and spots2.size() == want.spots, "the tag spots come back (%d, saved %d)" % [spots2.size(), want.spots])
+	if want.tag != null:
+		var back = null
+		for s in spots2:
+			if s.spot_xz().distance_to(want.tag) < 0.01:
+				back = s
+		dt._check(back != null and back.tagged and back.paint_progress() == 1.0 and not back.can.visible,
+			"the tag is still on its gate after the restart")
+		dt._check(GameState.tags.size() == 1 and spots2.filter(func(s): return s.tagged).size() == 1,
+			"only the tagged gate is tagged (%d tags)" % GameState.tags.size())
+	dt._finish_continue_check()

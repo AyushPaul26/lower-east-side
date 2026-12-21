@@ -7,7 +7,7 @@ const Settings := preload("res://scripts/settings.gd")
 const QuietRun := preload("res://scripts/quiet_run.gd")
 const Controls := preload("res://scripts/controls.gd")
 const KeyBindings := preload("res://scripts/key_bindings.gd")
-const DebugTools := preload("res://scripts/debug_tools.gd")
+const DebugTools := preload("res://scripts/debug/debug_tools.gd")
 
 var panel: PanelContainer
 var pause_on_focus_loss := pauses_on_focus_loss(DisplayServer.get_name() == "headless", DebugTools.read_switches())  # tests turn it on

@@ -151,6 +151,11 @@ func scare(at: Vector3) -> void:
 		_place()
 	_flee = FLEE_TIME
 
+## The way the walker's current stretch of sidewalk runs, as a unit vector (the poses and
+## the autotest stand a car or the player relative to it).
+func segment_dir() -> Vector2:
+	return (path[_seg + 1] - path[_seg]).normalized()
+
 func fleeing() -> bool:
 	return _flee > 0.0
 

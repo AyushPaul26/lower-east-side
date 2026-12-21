@@ -1,0 +1,245 @@
+extends RefCounted
+## The screenshot poses (--pose=...): stand somewhere useful and, with --screenshot,
+## save a frame and quit. Run by debug_tools.gd once the gameplay objects are in place.
+
+## Stands the player 0.8 m from the nearest facade, with the camera arm grazing the
+## wall at a shallow angle, where a thin camera ray let the view clip into it.
+## Looks from where the player stands first; if no wall is within 12 m there (the
+## autotest comes here from a courier drop-off, which can be out in the open), it
+## looks from each business, the fence and the hustles, which stand by building lines.
+## Returns the wall's face as a plane, or null if no wall is within 12 m of any of them.
+static func stand_by_wall(dt: Node):
+	var player: CharacterBody3D = dt.player
+	var space := player.get_world_3d().direct_space_state
+	var starts: Array[Vector3] = [player.global_position]
+	for key in ["pizzeria", "laundromat", "bodega", "fence", "cards", "dice"]:
+		var n = dt._placed.get(key)
+		if n is Node3D:
+			starts.append(Vector3(n.global_position.x, player.global_position.y, n.global_position.z))
+	for start in starts:
+		var from := start + Vector3(0, 1.6, 0)
+		for i in 16:
+			var a := TAU * i / 16.0
+			var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(sin(a), 0, cos(a)) * 12.0, 1, [player.get_rid()])
+			var hit := space.intersect_ray(q)
+			if hit.is_empty() or absf(hit.normal.y) > 0.3:
+				continue
+			var n: Vector3 = hit.normal
+			var along := n.cross(Vector3.UP)
+			player.global_position = Vector3(hit.position.x, start.y, hit.position.z) + n * 0.8
+			var arm := along * cos(0.2) - n * sin(0.2)  # the way the camera hangs back from the player
+			if player.has_method("face_yaw"):
+				player.face_yaw(atan2(arm.x, arm.z))
+			return Plane(n, hit.position)
+	return null
+
+## Saves the frame and quits, when --screenshot is given.
+static func _shoot(dt: Node) -> void:
+	if dt.switches.has("--screenshot"):
+		dt.get_viewport().get_texture().get_image().save_png(dt.switches["--screenshot"])
+		dt.get_tree().quit()
+
+## The poses that only move the player: edge, street, lamp, traffic. They run before
+## the autotest or continue check starts.
+func run_view(dt: Node, street_samples: Array, bmax: Vector2) -> void:
+	var player: CharacterBody3D = dt.player
+	match dt.switches.get("--pose"):
+		"edge":
+			# Debug view: from the street sample nearest the east map edge, look outward.
+			var best = street_samples[0]
+			for ss in street_samples:
+				if ss.p.x > best.p.x and ss.p.x < bmax.x - 25.0:
+					best = ss
+			player.global_position = Vector3(best.p.x, 0.6, best.p.y)
+			player.face_yaw(-PI / 2)
+		"street":
+			# Debug view: the same sidewalk every run, on the wide street nearest the map
+			# centre, looking down the street (for comparing lighting before and after).
+			var best_s = null
+			for ss in street_samples:
+				if ss.w >= 12.0 and (best_s == null or ss.p.length() < best_s.p.length()):
+					best_s = ss
+			if best_s != null:
+				var side := Vector2(-best_s.dir.y, best_s.dir.x)
+				var sp: Vector2 = best_s.p + side * (best_s.w * 0.5 + 1.5)
+				player.global_position = Vector3(sp.x, 0.6, sp.y)
+				player.face_yaw(atan2(-best_s.dir.x, -best_s.dir.y))
+		"lamp":
+			# Debug view: across the street from the lamp nearest the start, looking at it.
+			var lamps = dt.get_parent().find_child("StreetLights", true, false)
+			if lamps and not lamps.spots.is_empty():
+				var best_l = lamps.spots[0]
+				var from := Vector2(player.global_position.x, player.global_position.z)
+				for sp in lamps.spots:
+					if sp.p.distance_to(from) < best_l.p.distance_to(from):
+						best_l = sp
+				var along := Vector2(-best_l.to_road.y, best_l.to_road.x)
+				var stand: Vector2 = best_l.p + best_l.to_road * 9.0 + along * 7.0
+				player.global_position = Vector3(stand.x, 0.6, stand.y)
+				var look: Vector2 = best_l.p - stand
+				player.face_yaw(atan2(-look.x, -look.y))
+		"traffic":
+			# Debug view: stand on the sidewalk beside a moving car, camera on it.
+			var cars_t: Array = dt.get_tree().get_nodes_in_group("traffic")
+			if not cars_t.is_empty():
+				var tc: Node3D = cars_t[0]
+				var hw: float = tc.half_width
+				var e: Array = tc.seg_ends()
+				var fwd: Vector2 = (e[1] - e[0]).normalized()
+				var right := Vector2(-fwd.y, fwd.x)
+				for held in cars_t:
+					held.set_physics_process(false)  # hold still for the screenshot
+				var pp: Vector2 = e[0] + fwd * (tc.distance_along() + 9.0) + right * (hw + 1.2)
+				player.global_position = Vector3(pp.x, 0.6, pp.y)
+				var look := tc.global_position - player.global_position
+				player.face_yaw(atan2(-look.x, -look.z) + 0.25)
+
+## The poses that set a scene up (a courier, a witness, cards, pigeons, a wall, cops, a
+## tag). The patrol poses are run by cop_director.gd, given the pose by main.gd.
+func run(dt: Node) -> void:
+	var player: CharacterBody3D = dt.player
+	var placed: Dictionary = dt._placed
+	var pose = dt.switches.get("--pose")
+	if pose in ["courier", "package"] and placed.has("courier"):
+		# Stand on the sidewalk in front of the courier, a little to one side, facing him.
+		# "package" also takes a run, to show the HUD timer and the arrow.
+		var cs: Vector2 = placed.courier.get_meta("to_street")
+		var cp: Vector3 = placed.courier.global_position
+		var side := Vector3(-cs.y, 0, cs.x)
+		player.global_position = cp + Vector3(cs.x, 0, cs.y) * 3.0 + side * 1.5 + Vector3(0, 0.5, 0)
+		var look := cp - player.global_position
+		player.face_yaw(atan2(-look.x, -look.z) - 0.35)
+		if pose == "package":
+			await dt.get_tree().create_timer(0.3).timeout
+			placed.courier.use(player)
+	if pose == "witness" and not placed.cars.is_empty():
+		await _pose_witness(dt)
+	if pose == "cards" and placed.has("cards"):
+		await _pose_cards(dt)
+	if pose in ["pigeons", "pigeons_fly"]:
+		await _pose_pigeons(dt, pose == "pigeons_fly")
+	if pose == "wall":
+		stand_by_wall(dt)
+	if pose == "cop_alert":
+		await _pose_cop_alert(dt)
+	if pose in ["tag", "tagged"]:
+		await _pose_tag(dt, pose == "tagged")
+
+## --pose=witness: park a car beside the nearest walker, break in, and catch them running off.
+func _pose_witness(dt: Node) -> void:
+	var player: CharacterBody3D = dt.player
+	var w: Node3D = null
+	for ped in dt.get_tree().get_nodes_in_group("pedestrians"):
+		if w == null or ped.global_position.distance_to(player.global_position) < w.global_position.distance_to(player.global_position):
+			w = ped
+	if w:
+		var fwd: Vector2 = w.segment_dir()
+		var to_road: Vector3 = Vector3(fwd.y, 0, -fwd.x) * w.side  # back across the curb
+		var along := Vector3(fwd.x, 0, fwd.y)
+		var car = dt._placed.cars[0]
+		car.alarm = false
+		car.global_position = w.global_position + to_road * 3.2 + along * 2.0
+		car.rotation.y = atan2(fwd.x, fwd.y)
+		player.global_position = car.global_position + to_road * 2.0 - along * 1.0 + Vector3(0, 0.5, 0)
+		var look := w.global_position - player.global_position
+		player.face_yaw(atan2(-look.x, -look.z) + 0.35)
+		await dt.get_tree().create_timer(0.6).timeout
+		car.use(player)
+		await dt.get_tree().create_timer(0.9).timeout
+		_shoot(dt)
+
+## --pose=cards: win some cash, then sit down at the table with the timing game up.
+func _pose_cards(dt: Node) -> void:
+	var player: CharacterBody3D = dt.player
+	var cards: Node3D = dt._placed.cards
+	GameState.add_cash(410)
+	GameState.add_heat(30)
+	var ts: Vector2 = cards.get_meta("to_street")
+	var tp: Vector3 = cards.global_position
+	var along := Vector3(-ts.y, 0, ts.x)
+	player.global_position = tp + Vector3(ts.x, 0, ts.y) * 1.2 + along * 1.6 + Vector3(0, 0.5, 0)
+	# Camera behind the player, turned so the table sits left of the player on screen.
+	var look := tp - player.global_position
+	player.face_yaw(atan2(-look.x, -look.z) - 0.55)
+	await dt.get_tree().create_timer(0.3).timeout
+	cards.use(player)
+	await dt.get_tree().create_timer(0.8).timeout
+	_shoot(dt)
+
+## --pose=cop_alert: Wanted, one cop at your shoulder partway through an arrest and
+## another close behind the camera, to show the HUD's warning (#62).
+func _pose_cop_alert(dt: Node) -> void:
+	var player: CharacterBody3D = dt.player
+	GameState.heat = 60.0
+	GameState.heat_changed.emit(GameState.heat)
+	var cam: Camera3D = dt.get_viewport().get_camera_3d()
+	var f := -cam.global_basis.z
+	f = Vector3(f.x, 0, f.z).normalized()
+	var right := Vector3(-f.z, 0, f.x)
+	var Cop: GDScript = load("res://scripts/cop.gd")
+	var near: CharacterBody3D = Cop.new()
+	dt.get_parent().add_child(near)
+	near.target = player
+	near.global_position = player.global_position + right * 1.3 + f * 0.4
+	var behind: CharacterBody3D = Cop.new()
+	dt.get_parent().add_child(behind)
+	behind.target = player
+	behind.global_position = player.global_position - f * 12.0 - right * 4.0
+	await dt.get_tree().create_timer(0.25).timeout
+	near._catch = near.CATCH_TIME * 0.55
+	await dt.get_tree().create_timer(0.15).timeout
+	var hud := dt.get_tree().get_first_node_in_group("hud")
+	print("POSE cop_alert markers=%d catch=%.2f behind=%s" % [hud.cop_alert.marker_count(), hud.cop_alert.catch_progress(), behind.global_position])
+	_shoot(dt)
+
+## --pose=pigeons: a few metres down the sidewalk from the nearest flock, looking at
+## it. --pose=pigeons_fly: the same flock, caught taking off.
+func _pose_pigeons(dt: Node, fly: bool) -> void:
+	var player: CharacterBody3D = dt.player
+	var birds = dt.get_tree().get_first_node_in_group("pigeons")
+	if birds == null or birds.flocks.is_empty():
+		return
+	for c in dt.get_tree().get_nodes_in_group("traffic"):
+		c.set_physics_process(false)  # hold still, so no car scares them first
+	var pxz := Vector2(player.global_position.x, player.global_position.z)
+	var f = birds.flocks[0]
+	for fl in birds.flocks:
+		if fl.c.distance_to(pxz) < f.c.distance_to(pxz):
+			f = fl
+	var to_road: Vector2 = Vector2(-f.dir.y, f.dir.x)
+	if not dt._places.on_road(f.c + to_road * 4.0, 0.0):
+		to_road = -to_road
+	var stand: Vector2 = f.c + f.dir * 3.5 + to_road * 1.2
+	player.global_position = Vector3(stand.x, 0.6, stand.y)
+	var look: Vector2 = f.c - stand
+	player.face_yaw(atan2(-look.x, -look.y) - 0.45)  # the flock just right of the player
+	if fly:
+		await dt.get_tree().create_timer(0.8).timeout
+		birds.scatter(f, stand, "pose")
+		await dt.get_tree().create_timer(0.45).timeout
+		_shoot(dt)
+
+## --pose=tag: in front of the tag spot nearest the start, spraying, caught partway
+## with the HUD's bar up. --pose=tagged: the same gate with the tag finished.
+func _pose_tag(dt: Node, done: bool) -> void:
+	var player: CharacterBody3D = dt.player
+	var spots: Array = dt._placed.get("tags", [])
+	if spots.is_empty():
+		return
+	var spot: Node3D = spots[0]
+	for s in spots:
+		if s.global_position.distance_to(player.global_position) < spot.global_position.distance_to(player.global_position):
+			spot = s
+	var ts: Vector2 = spot.get_meta("to_street")
+	var out := Vector3(ts.x, 0, ts.y)
+	var side := Vector3(-ts.y, 0, ts.x)
+	player.global_position = spot.global_position + out * 1.6 + side * 1.4 + Vector3(0, 0.5, 0)
+	var look: Vector3 = spot.global_position - out * spot.STAND - player.global_position
+	player.face_yaw(atan2(-look.x, -look.z) + 0.3)
+	await dt.get_tree().create_timer(0.3).timeout
+	if done:
+		spot.finish()
+	else:
+		spot.use(player)
+	await dt.get_tree().create_timer(0.8 if done else spot.SPRAY_TIME * 0.55).timeout
+	_shoot(dt)

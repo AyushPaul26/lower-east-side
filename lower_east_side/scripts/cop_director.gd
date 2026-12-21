@@ -149,11 +149,8 @@ func _park_in_view() -> void:
 		return
 	patrol.start(best[0].pts, best[0].w * 0.5, best[1], 1)
 	var seg_len: float = best[0].pts[best[1]].distance_to(best[0].pts[best[1] + 1])
-	patrol._t = clampf(best[2] + 12.0, 0.0, seg_len - 0.5)
-	patrol._speed = 0.0
-	patrol.hold = true
 	patrol.show_lights = pose == "patrol_lights"
-	patrol._apply()
+	patrol.park(clampf(best[2] + 12.0, 0.0, seg_len - 0.5))
 	var fwd: Vector2 = (best[0].pts[best[1] + 1] - best[0].pts[best[1]]).normalized()
 	patrol.rotation.y = atan2(fwd.x, fwd.y)
 	# The player at the curb ahead of the car, looking back at it.
